@@ -33,6 +33,27 @@ export type {
   SpeedTestResult,
 } from './bindings'
 
+export type {
+  McpOnboardingInfo,
+  McpRuntimeStatus,
+} from './bindings'
+
+export async function getMcpStatus() {
+  return commands.getMcpStatus()
+}
+
+export async function regenerateMcpKey() {
+  return commands.regenerateMcpKey()
+}
+
+export async function ensureMcpKey() {
+  return commands.ensureMcpKey()
+}
+
+export async function getMcpOnboardingPrompt() {
+  return commands.getMcpOnboardingPrompt()
+}
+
 export async function copyClashEnv() {
   return commands.copyClashEnv()
 }

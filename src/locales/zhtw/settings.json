@@ -204,7 +204,8 @@
           "liteModeSettings": "輕量模式設定",
           "exit": "離開",
           "exportDiagnostics": "匯出診斷資訊",
-          "vergeVersion": "Verge 版本"
+          "vergeVersion": "Verge 版本",
+          "mcpService": "MCP 服務（AI 智慧體接入）"
         }
       },
       "theme": {
@@ -650,6 +651,51 @@
       "fields": {
         "ipAddress": "IP 位址",
         "macAddress": "MAC 位址"
+      }
+    },
+    "mcp": {
+      "title": "MCP 服務（AI 智慧體接入）",
+      "toggles": {
+        "enable": "啟用 MCP 服務",
+        "allowHighRisk": "允許高風險操作",
+        "bridgeDiscovery": "Bridge 權杖探索"
+      },
+      "statuses": {
+        "running": "執行中",
+        "stopped": "已停止",
+        "listeningAt": "正在監聽 {{url}}"
+      },
+      "fields": {
+        "authMode": "驗證模式",
+        "bearerKey": "Bearer 金鑰",
+        "localPort": "本機連接埠 (1024-65535)",
+        "onboardingPrompt": "自動產生的接入提示詞",
+        "auditLog": "最近 MCP 呼叫稽核日誌"
+      },
+      "options": {
+        "noKey": "免金鑰（僅本機）",
+        "bearerToken": "Bearer 金鑰"
+      },
+      "descriptions": {
+        "authMode": "本機免金鑰模式強制啟用 127.0.0.1 + Host + Origin/Referer + JSON 檢查",
+        "bearerKey": "已加密儲存在私有檔案 mcp-secret.json 中",
+        "allowHighRisk": "允許 JS 指令碼編輯、遠端訂閱匯入、內網/迴環探測與本機備份還原",
+        "bridgeDiscovery": "將權杖寫入私有檔案 mcp-instance.json，供 clash-verge-mcp Bridge 自動讀取"
+      },
+      "actions": {
+        "regenerateKey": "重設金鑰",
+        "apply": "套用",
+        "copyPrompt": "複製提示詞"
+      },
+      "notifications": {
+        "invalidPort": "MCP 連接埠必須介於 1024 與 65535 之間",
+        "portUpdated": "MCP 連接埠已更新",
+        "keyRegenerated": "MCP 金鑰已重設",
+        "promptCopied": "已複製 MCP 接入提示詞"
+      },
+      "audit": {
+        "ok": "成功",
+        "fail": "失敗"
       }
     }
   },

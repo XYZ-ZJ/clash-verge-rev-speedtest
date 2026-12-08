@@ -77,6 +77,7 @@ const resolveErrorMessage = (error: unknown, t: (key: string) => string) => {
 interface MetricTileProps {
   label: string
   value: string
+  unit?: string
   subValue?: string
   icon: React.ReactElement<any>
   iconColor: string
@@ -86,6 +87,7 @@ interface MetricTileProps {
 const MetricTile = ({
   label,
   value,
+  unit,
   subValue,
   icon,
   iconColor,
@@ -98,6 +100,7 @@ const MetricTile = ({
       p: 1.5,
       borderRadius: 2,
       backgroundColor: bg,
+      minWidth: 0,
     }}
   >
     <Box
@@ -124,31 +127,57 @@ const MetricTile = ({
         sx={{
           display: 'flex',
           alignItems: 'baseline',
-          gap: 0.75,
-          flexWrap: 'wrap',
+          gap: 0.375,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
         }}
       >
         <Typography
           variant="h6"
+          component="span"
           sx={{
             fontWeight: 'bold',
-            fontSize: '1.125rem',
+            fontSize: '1.0625rem',
             lineHeight: 1.2,
             color: 'text.primary',
+            fontVariantNumeric: 'tabular-nums',
           }}
         >
           {value}
         </Typography>
-        {subValue && (
+        {unit && (
           <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ fontSize: '0.75rem', lineHeight: 1.2, fontWeight: 500 }}
+            variant="body2"
+            component="span"
+            sx={{
+              fontWeight: 600,
+              fontSize: '0.75rem',
+              lineHeight: 1.2,
+              color: 'text.primary',
+              flexShrink: 0,
+            }}
           >
-            {subValue}
+            {unit}
           </Typography>
         )}
       </Box>
+      {subValue && (
+        <Typography
+          variant="caption"
+          component="div"
+          color="text.secondary"
+          sx={{
+            fontSize: '0.75rem',
+            lineHeight: 1.2,
+            fontWeight: 500,
+            mt: 0.25,
+            whiteSpace: 'nowrap',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {subValue}
+        </Typography>
+      )}
     </Box>
   </Box>
 )
@@ -213,21 +242,24 @@ export const NetworkSpeedTestCard = () => {
       label: t('home.components.speedTest.metrics.latency', '延迟'),
       icon: <SignalCellularAltRounded />,
       iconColor: '#1e88e5',
-      value: `${testData.latency ?? '-'} ms`,
+      value: `${testData.latency ?? '-'}`,
+      unit: 'ms',
     },
     {
       key: 'packetLoss',
       label: t('home.components.speedTest.metrics.packetLoss', '丢包率'),
       icon: <SignalCellularAltRounded />,
       iconColor: '#ffa726',
-      value: `${testData.lossRate !== null ? testData.lossRate.toFixed(1) : '-'} %`,
+      value: `${testData.lossRate !== null ? testData.lossRate.toFixed(1) : '-'}`,
+      unit: '%',
     },
     {
       key: 'download',
       label: t('home.components.speedTest.metrics.download', '下载速度'),
       icon: <CloudDownloadRounded />,
       iconColor: '#4caf50',
-      value: `${testData.downloadSpeed !== null ? testData.downloadSpeed.toFixed(1) : '-'} MB/s`,
+      value: `${testData.downloadSpeed !== null ? testData.downloadSpeed.toFixed(1) : '-'}`,
+      unit: 'MB/s',
       subValue:
         testData.downloadSpeed !== null
           ? `${(testData.downloadSpeed * 8).toFixed(1)} Mbps`
@@ -238,7 +270,8 @@ export const NetworkSpeedTestCard = () => {
       label: t('home.components.speedTest.metrics.upload', '上传速度'),
       icon: <CloudUploadRounded />,
       iconColor: '#ff9800',
-      value: `${testData.uploadSpeed !== null ? testData.uploadSpeed.toFixed(1) : '-'} MB/s`,
+      value: `${testData.uploadSpeed !== null ? testData.uploadSpeed.toFixed(1) : '-'}`,
+      unit: 'MB/s',
       subValue:
         testData.uploadSpeed !== null
           ? `${(testData.uploadSpeed * 8).toFixed(1)} Mbps`
@@ -278,7 +311,7 @@ export const NetworkSpeedTestCard = () => {
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(2, 1fr)',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
           gap: 1.5,
           flex: 1,
         }}
@@ -288,6 +321,7 @@ export const NetworkSpeedTestCard = () => {
             key={tile.key}
             label={tile.label}
             value={tile.value}
+            unit={tile.unit}
             subValue={tile.subValue}
             icon={tile.icon}
             iconColor={tile.iconColor}

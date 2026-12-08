@@ -797,6 +797,7 @@ export interface TranslationResources {
               exit: string
               exportDiagnostics: string
               liteModeSettings: string
+              mcpService: string
               openConfDir: string
               openCoreDir: string
               openDevTools: string
@@ -1207,6 +1208,51 @@ export interface TranslationResources {
           }
           tooltips: {
             autoEnter: string
+          }
+        }
+        mcp: {
+          actions: {
+            apply: string
+            copyPrompt: string
+            regenerateKey: string
+          }
+          audit: {
+            fail: string
+            ok: string
+          }
+          descriptions: {
+            allowHighRisk: string
+            authMode: string
+            bearerKey: string
+            bridgeDiscovery: string
+          }
+          fields: {
+            auditLog: string
+            authMode: string
+            bearerKey: string
+            localPort: string
+            onboardingPrompt: string
+          }
+          notifications: {
+            invalidPort: string
+            keyRegenerated: string
+            portUpdated: string
+            promptCopied: string
+          }
+          options: {
+            bearerToken: string
+            noKey: string
+          }
+          statuses: {
+            listeningAt: string
+            running: string
+            stopped: string
+          }
+          title: string
+          toggles: {
+            allowHighRisk: string
+            bridgeDiscovery: string
+            enable: string
           }
         }
         misc: {

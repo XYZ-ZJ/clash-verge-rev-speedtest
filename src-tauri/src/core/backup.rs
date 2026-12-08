@@ -395,6 +395,10 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
         obj.remove("webdav_username");
         obj.remove("webdav_password");
         obj.remove("webdav_url");
+        obj.remove("enable_mcp_server");
+        obj.remove("mcp_auth_mode");
+        obj.remove("mcp_allow_high_risk");
+        obj.remove("enable_mcp_bridge_discovery");
     }
     let verge_yaml = serde_yaml_ng::to_string(&verge_config)?;
 

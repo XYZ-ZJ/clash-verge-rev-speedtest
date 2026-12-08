@@ -23,6 +23,7 @@ import { ConfigViewer } from './mods/config-viewer'
 import { HotkeyViewer } from './mods/hotkey-viewer'
 import { LayoutViewer } from './mods/layout-viewer'
 import { LiteModeViewer } from './mods/lite-mode-viewer'
+import { McpViewer } from './mods/mcp-viewer'
 import { MiscViewer } from './mods/misc-viewer'
 import { SettingItem, SettingList } from './mods/setting-comp'
 import { ThemeViewer } from './mods/theme-viewer'
@@ -43,6 +44,7 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
   const updateRef = useRef<DialogRef>(null)
   const backupRef = useRef<DialogRef>(null)
   const liteModeRef = useRef<DialogRef>(null)
+  const mcpRef = useRef<DialogRef>(null)
 
   const onCheckUpdate = async () => {
     try {
@@ -100,6 +102,7 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
       <UpdateViewer ref={updateRef} />
       <BackupViewer ref={backupRef} />
       <LiteModeViewer ref={liteModeRef} />
+      <McpViewer ref={mcpRef} />
 
       <SettingItem
         onClick={() => backupRef.current?.open()}
@@ -136,6 +139,11 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
       <SettingItem
         onClick={openLogsDir}
         label={t('settings.components.verge.advanced.fields.openLogsDir')}
+      />
+
+      <SettingItem
+        onClick={() => mcpRef.current?.open()}
+        label={t('settings.components.verge.advanced.fields.mcpService')}
       />
 
       <SettingItem

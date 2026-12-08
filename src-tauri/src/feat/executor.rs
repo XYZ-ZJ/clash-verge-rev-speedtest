@@ -105,6 +105,7 @@ async fn ensure_effect(
             )
             .await?;
         }
+        Effect::McpServer => {}
     }
     Ok(())
 }
@@ -130,8 +131,14 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         Patch::Verge { patch, .. } => verge.edit_draft(|draft| draft.patch_config(patch)),
         Patch::Clash(patch) => clash.edit_draft(|draft| draft.patch_config(patch)),
     }
+    let mut pending_mcp: Option<crate::mcp::PendingMcpReconcile> = None;
     let result: Result<()> = async {
         for effect in effects.iter().copied() {
+            if effect == Effect::McpServer {
+                let latest = verge.latest_arc();
+                pending_mcp = Some(crate::mcp::prepare_reconcile(&latest, verge_patch.mcp_port).await?);
+                continue;
+            }
             let result = Box::pin(ensure_effect(effect, verge_patch, manager, &update)).await;
             if matches!(patch, Patch::Clash(_)) && matches!(effect, Effect::TrayMenu | Effect::TrayIcon) {
                 // Tray failures must not reject an applied Clash mode change.
@@ -149,7 +156,9 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
     }
     .await;
     if let Err(error) = result {
+        drop(pending_mcp);
         transaction.rollback();
+        crate::mcp::sync_policy_from_committed().await;
         if !Arc::ptr_eq(&original_runtime, &runtime.data_arc()) {
             announce(Refresh::Clash);
             // The Core already loaded this runtime; restoring its file would only hide that state.
@@ -162,6 +171,9 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         };
     }
     transaction.commit();
+    if let Some(pending) = pending_mcp {
+        crate::mcp::commit_reconcile(pending);
+    }
     match patch {
         Patch::Verge { patch, .. } => {
             if patch.auto_check_update == Some(false) {

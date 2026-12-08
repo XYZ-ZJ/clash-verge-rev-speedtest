@@ -36,7 +36,7 @@ fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
     }
 }
 
-fn validate_subscription_url(raw_url: &str) -> Result<(Url, bool)> {
+pub(crate) fn validate_subscription_url(raw_url: &str) -> Result<(Url, bool)> {
     let parsed = Url::parse(raw_url)?;
     if !matches!(parsed.scheme(), "http" | "https") {
         anyhow::bail!("Unsupported subscription URL scheme: {}", parsed.scheme());

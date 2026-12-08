@@ -21,7 +21,7 @@ use clash_verge_logging::{Type, logging, logging_error};
 
 #[cfg(target_os = "macos")]
 pub mod dns;
-mod scheme;
+pub(crate) mod scheme;
 pub(crate) mod window;
 mod window_script;
 
@@ -97,6 +97,9 @@ async fn resolve_setup() {
 
     Handle::refresh_clash();
     refresh_tray_menu().await;
+    if let Err(err) = crate::mcp::init_on_startup().await {
+        logging!(error, Type::Setup, "MCP server startup initialization failed: {err:#}");
+    }
     resolve_done();
 }
 

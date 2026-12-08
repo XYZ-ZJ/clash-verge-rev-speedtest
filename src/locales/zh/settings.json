@@ -204,7 +204,8 @@
           "liteModeSettings": "轻量模式设置",
           "exit": "退出",
           "exportDiagnostics": "导出诊断信息",
-          "vergeVersion": "Verge 版本"
+          "vergeVersion": "Verge 版本",
+          "mcpService": "MCP 服务（AI 智能体接入）"
         }
       },
       "theme": {
@@ -650,6 +651,51 @@
       "fields": {
         "ipAddress": "IP 地址",
         "macAddress": "MAC 地址"
+      }
+    },
+    "mcp": {
+      "title": "MCP 服务（AI 智能体接入）",
+      "toggles": {
+        "enable": "启用 MCP 服务",
+        "allowHighRisk": "允许高危操作",
+        "bridgeDiscovery": "Bridge 令牌发现"
+      },
+      "statuses": {
+        "running": "运行中",
+        "stopped": "已停止",
+        "listeningAt": "正在监听 {{url}}"
+      },
+      "fields": {
+        "authMode": "鉴权模式",
+        "bearerKey": "Bearer 密钥",
+        "localPort": "本地端口 (1024-65535)",
+        "onboardingPrompt": "自动生成的接入提示词",
+        "auditLog": "最近 MCP 调用审计日志"
+      },
+      "options": {
+        "noKey": "免密钥（仅本机）",
+        "bearerToken": "Bearer 密钥"
+      },
+      "descriptions": {
+        "authMode": "本地免密钥模式强制启用 127.0.0.1 + Host + Origin/Referer + JSON 校验",
+        "bearerKey": "已加密保存在私有文件 mcp-secret.json 中",
+        "allowHighRisk": "允许 JS 脚本编辑、远程订阅导入、内网/回环探测与本地备份恢复",
+        "bridgeDiscovery": "将令牌写入私有文件 mcp-instance.json，供 clash-verge-mcp Bridge 自动读取"
+      },
+      "actions": {
+        "regenerateKey": "重置密钥",
+        "apply": "应用",
+        "copyPrompt": "复制提示词"
+      },
+      "notifications": {
+        "invalidPort": "MCP 端口必须在 1024 到 65535 之间",
+        "portUpdated": "MCP 端口已更新",
+        "keyRegenerated": "MCP 密钥已重置",
+        "promptCopied": "已复制 MCP 接入提示词"
+      },
+      "audit": {
+        "ok": "成功",
+        "fail": "失败"
       }
     }
   },

@@ -49,15 +49,26 @@ fn validate_backup_name(filename: &str) -> Result<()> {
     }
 }
 
-fn sanitize_restored_verge(
-    restored: &mut IVerge,
+struct PreservedLocalVergePolicy {
     webdav_url: Option<String>,
     webdav_username: Option<String>,
     webdav_password: Option<String>,
-) {
-    restored.webdav_url = webdav_url;
-    restored.webdav_username = webdav_username;
-    restored.webdav_password = webdav_password;
+    enable_mcp_server: Option<bool>,
+    mcp_port: Option<u16>,
+    mcp_auth_mode: Option<String>,
+    mcp_allow_high_risk: Option<bool>,
+    enable_mcp_bridge_discovery: Option<bool>,
+}
+
+fn sanitize_restored_verge(restored: &mut IVerge, preserved: PreservedLocalVergePolicy) {
+    restored.webdav_url = preserved.webdav_url;
+    restored.webdav_username = preserved.webdav_username;
+    restored.webdav_password = preserved.webdav_password;
+    restored.enable_mcp_server = preserved.enable_mcp_server;
+    restored.mcp_port = preserved.mcp_port;
+    restored.mcp_auth_mode = preserved.mcp_auth_mode;
+    restored.mcp_allow_high_risk = preserved.mcp_allow_high_risk;
+    restored.enable_mcp_bridge_discovery = preserved.enable_mcp_bridge_discovery;
     if restored.startup_script.take().is_some() {
         logging!(
             warn,
@@ -107,13 +118,11 @@ fn sanitize_restored_profiles(restored_profiles: &mut IProfiles) {
 /// and stripping executable startup/CSS injection fields from untrusted archives.
 async fn finalize_restored_verge_config(
     config_write: tokio::sync::MutexGuard<'_, ()>,
-    webdav_url: Option<String>,
-    webdav_username: Option<String>,
-    webdav_password: Option<String>,
+    preserved: PreservedLocalVergePolicy,
 ) -> Result<()> {
     // A broken restored `verge.yaml` is a restore failure, not a reason to load defaults.
     let mut restored = help::read_yaml::<IVerge>(&verge_path()?).await?;
-    sanitize_restored_verge(&mut restored, webdav_url, webdav_username, webdav_password);
+    sanitize_restored_verge(&mut restored, preserved);
     restored.save_file().await?;
 
     let mut restored_profiles = IProfiles::new().await;
@@ -395,14 +404,19 @@ fn apply_staged_backup(
     reason = "config_write is moved into finalize_restored_verge_config"
 )]
 async fn restore_backup_archive(path: PathBuf) -> Result<()> {
-    let (webdav_url, webdav_username, webdav_password) = {
+    let preserved = {
         let verge = Config::verge().await;
         let verge = verge.latest_arc();
-        (
-            verge.webdav_url.clone(),
-            verge.webdav_username.clone(),
-            verge.webdav_password.clone(),
-        )
+        PreservedLocalVergePolicy {
+            webdav_url: verge.webdav_url.clone(),
+            webdav_username: verge.webdav_username.clone(),
+            webdav_password: verge.webdav_password.clone(),
+            enable_mcp_server: verge.enable_mcp_server,
+            mcp_port: verge.mcp_port,
+            mcp_auth_mode: verge.mcp_auth_mode.clone(),
+            mcp_allow_high_risk: verge.mcp_allow_high_risk,
+            enable_mcp_bridge_discovery: verge.enable_mcp_bridge_discovery,
+        }
     };
 
     let home_dir = app_home_dir()?;
@@ -421,8 +435,7 @@ async fn restore_backup_archive(path: PathBuf) -> Result<()> {
         let rollback = AsyncHandler::spawn_blocking(move || apply_staged_backup(&home_dir, &files_to_apply))
             .await
             .map_err(|join| anyhow!("backup apply task failed: {join}"))??;
-        let finalize_res =
-            finalize_restored_verge_config(config_write, webdav_url, webdav_username, webdav_password).await;
+        let finalize_res = finalize_restored_verge_config(config_write, preserved).await;
         (rollback, finalize_res)
     };
     if let Err(err) = finalize_res {

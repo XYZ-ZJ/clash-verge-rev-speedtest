@@ -177,6 +177,7 @@ pub async fn quit() {
     }
 
     utils::server::shutdown_embedded_server();
+    crate::mcp::shutdown_server();
     let app_handle = handle::Handle::app_handle();
     app_handle.exit(if cleanup_result.all_success { 0 } else { 1 });
 }

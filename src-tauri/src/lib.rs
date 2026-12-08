@@ -8,6 +8,7 @@ mod core;
 mod enhance;
 mod feat;
 pub mod ipc;
+pub mod mcp;
 mod process;
 pub mod utils;
 
@@ -420,6 +421,7 @@ pub fn run() -> std::process::ExitCode {
                 }
             }
             logging!(info, Type::System, "Application exited");
+            crate::mcp::shutdown_server();
             crate::core::logger::Logger::global().flush_logs();
         }
         #[allow(unused_variables)]

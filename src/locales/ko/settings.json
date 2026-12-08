@@ -204,7 +204,8 @@
           "liteModeSettings": "경량 모드 설정",
           "exit": "종료",
           "exportDiagnostics": "진단 정보 내보내기",
-          "vergeVersion": "Verge 버전"
+          "vergeVersion": "Verge 버전",
+          "mcpService": "MCP Service (AI Integration)"
         }
       },
       "theme": {
@@ -650,6 +651,51 @@
       "fields": {
         "ipAddress": "IP 주소",
         "macAddress": "MAC 주소"
+      }
+    },
+    "mcp": {
+      "title": "MCP Service (AI Integration)",
+      "toggles": {
+        "enable": "Enable MCP Server",
+        "allowHighRisk": "Allow High-Risk Operations",
+        "bridgeDiscovery": "Bridge Token Discovery"
+      },
+      "statuses": {
+        "running": "Running",
+        "stopped": "Stopped",
+        "listeningAt": "Listening at {{url}}"
+      },
+      "fields": {
+        "authMode": "Authentication Mode",
+        "bearerKey": "Bearer Key",
+        "localPort": "Local Port (1024-65535)",
+        "onboardingPrompt": "Auto-Generated Onboarding Prompt",
+        "auditLog": "Recent MCP Audit Log"
+      },
+      "options": {
+        "noKey": "No Key (Local)",
+        "bearerToken": "Bearer Token"
+      },
+      "descriptions": {
+        "authMode": "Local no-key mode enforces strict 127.0.0.1 + Host + Origin/Referer + JSON checks",
+        "bearerKey": "Stored encrypted in private mcp-secret.json",
+        "allowHighRisk": "JS Script editing, remote profile import, private IP probing, local backup",
+        "bridgeDiscovery": "Write token into private mcp-instance.json for clash-verge-mcp Stdio Bridge"
+      },
+      "actions": {
+        "regenerateKey": "Regenerate Key",
+        "apply": "Apply",
+        "copyPrompt": "Copy Prompt"
+      },
+      "notifications": {
+        "invalidPort": "MCP port must be between 1024 and 65535",
+        "portUpdated": "MCP port updated",
+        "keyRegenerated": "MCP key regenerated",
+        "promptCopied": "Copied MCP onboarding prompt"
+      },
+      "audit": {
+        "ok": "OK",
+        "fail": "FAIL"
       }
     }
   },

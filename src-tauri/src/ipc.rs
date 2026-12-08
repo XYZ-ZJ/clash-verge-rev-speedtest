@@ -99,6 +99,10 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_unlock_items,
             cmd::check_media_unlock,
             cmd::check_media_unlock_item,
+            cmd::get_mcp_status,
+            cmd::regenerate_mcp_key,
+            cmd::ensure_mcp_key,
+            cmd::get_mcp_onboarding_prompt,
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .dangerously_cast_bigints_to_number()

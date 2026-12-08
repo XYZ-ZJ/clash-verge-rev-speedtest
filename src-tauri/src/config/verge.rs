@@ -224,6 +224,22 @@ pub struct IVerge {
     pub hover_jump_navigator_delay: Option<u64>,
 
     pub enable_external_controller: Option<bool>,
+
+    /// Whether to enable the built-in MCP server (default false)
+    pub enable_mcp_server: Option<bool>,
+
+    /// MCP local listening port (default 28890, valid range 1024..=65535)
+    pub mcp_port: Option<u16>,
+
+    /// MCP authentication mode: "none" | "token"
+    #[specta(type = Option<std::string::String>)]
+    pub mcp_auth_mode: Option<String>,
+
+    /// Whether to allow high-risk MCP operations (JS script edit, remote import, private probe, local backup)
+    pub mcp_allow_high_risk: Option<bool>,
+
+    /// Whether to write token into mcp-instance.json for clash-verge-mcp Bridge auto-discovery
+    pub enable_mcp_bridge_discovery: Option<bool>,
 }
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize, specta::Type)]
@@ -432,6 +448,11 @@ impl IVerge {
             enable_dns_settings: Some(false),
             home_cards: None,
             enable_external_controller: Some(false),
+            enable_mcp_server: Some(false),
+            mcp_port: Some(28890),
+            mcp_auth_mode: Some("none".into()),
+            mcp_allow_high_risk: Some(false),
+            enable_mcp_bridge_discovery: Some(false),
             ..Self::default()
         }
     }
@@ -546,6 +567,11 @@ impl IVerge {
         patch_opt_field!(self, patch, enable_dns_settings);
         patch_opt_field!(self, patch, home_cards);
         patch_opt_field!(self, patch, enable_external_controller);
+        patch_opt_field!(self, patch, enable_mcp_server);
+        patch_opt_field!(self, patch, mcp_port);
+        patch_opt_field!(self, patch, mcp_auth_mode);
+        patch_opt_field!(self, patch, mcp_allow_high_risk);
+        patch_opt_field!(self, patch, enable_mcp_bridge_discovery);
     }
 
     pub fn get_log_level(&self) -> LevelFilter {

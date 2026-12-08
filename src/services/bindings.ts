@@ -191,6 +191,11 @@ export const commands = {
     }),
   checkMediaUnlockItem: (name: string) =>
     __TAURI_INVOKE<UnlockItem_Serialize>('check_media_unlock_item', { name }),
+  getMcpStatus: () => __TAURI_INVOKE<McpRuntimeStatus>('get_mcp_status'),
+  regenerateMcpKey: () => __TAURI_INVOKE<string>('regenerate_mcp_key'),
+  ensureMcpKey: () => __TAURI_INVOKE<string>('ensure_mcp_key'),
+  getMcpOnboardingPrompt: () =>
+    __TAURI_INVOKE<McpOnboardingInfo>('get_mcp_onboarding_prompt'),
 }
 
 /* Types */
@@ -461,6 +466,16 @@ export type IVerge_Deserialize = {
   /**  代理页面自动滚动延迟（毫秒） */
   hover_jump_navigator_delay?: number | null
   enable_external_controller?: boolean | null
+  /**  Whether to enable the built-in MCP server (default false) */
+  enable_mcp_server?: boolean | null
+  /**  MCP local listening port (default 28890, valid range 1024..=65535) */
+  mcp_port?: number | null
+  /**  MCP authentication mode: "none" | "token" */
+  mcp_auth_mode?: string | null
+  /**  Whether to allow high-risk MCP operations (JS script edit, remote import, private probe, local backup) */
+  mcp_allow_high_risk?: boolean | null
+  /**  Whether to write token into mcp-instance.json for clash-verge-mcp Bridge auto-discovery */
+  enable_mcp_bridge_discovery?: boolean | null
   tray_icon?: string | null
   verge_redir_port?: number | null
   verge_redir_enabled?: boolean | null
@@ -551,6 +566,16 @@ export type IVerge_Serialize = {
   /**  代理页面自动滚动延迟（毫秒） */
   hover_jump_navigator_delay: number | null
   enable_external_controller: boolean | null
+  /**  Whether to enable the built-in MCP server (default false) */
+  enable_mcp_server: boolean | null
+  /**  MCP local listening port (default 28890, valid range 1024..=65535) */
+  mcp_port: number | null
+  /**  MCP authentication mode: "none" | "token" */
+  mcp_auth_mode: string | null
+  /**  Whether to allow high-risk MCP operations (JS script edit, remote import, private probe, local backup) */
+  mcp_allow_high_risk: boolean | null
+  /**  Whether to write token into mcp-instance.json for clash-verge-mcp Bridge auto-discovery */
+  enable_mcp_bridge_discovery: boolean | null
   tray_icon?: string | null
   verge_redir_port?: number | null
   verge_redir_enabled?: boolean | null
@@ -602,6 +627,31 @@ export type LocalBackupFile = {
   path: string
   last_modified: string
   content_length: number
+}
+
+export type McpAuditEntry = {
+  id: number
+  timestamp: string
+  tool: string
+  ok: boolean
+  elapsedMs: number
+  summary: string
+}
+
+export type McpOnboardingInfo = {
+  url: string
+  authMode: string
+  prompt: string
+}
+
+export type McpRuntimeStatus = {
+  running: boolean
+  port: number
+  url: string
+  authMode: string
+  allowHighRisk: boolean
+  bridgeDiscovery: boolean
+  recentAudits: McpAuditEntry[]
 }
 
 export type NetworkInterfaceView =
