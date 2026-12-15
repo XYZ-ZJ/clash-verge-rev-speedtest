@@ -894,7 +894,11 @@ async fn persist_reconciled_selected(
         let profile = profiles
             .items
             .as_mut()
-            .and_then(|items| items.iter_mut().find(|item| item.uid.as_deref() == Some(profile_uid.as_str())))
+            .and_then(|items| {
+                items
+                    .iter_mut()
+                    .find(|item| item.uid.as_deref() == Some(profile_uid.as_str()))
+            })
             .with_context(|| format!("failed to find the profile item \"uid:{profile_uid}\""))?;
         if profile.selected.as_deref().unwrap_or(&[]) != original_selected {
             return Ok((profiles, false));
