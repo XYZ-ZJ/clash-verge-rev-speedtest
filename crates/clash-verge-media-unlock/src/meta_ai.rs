@@ -25,7 +25,7 @@ pub(crate) fn parse_meta_ai_response(status: StatusCode, _url: &str, body: &str)
             Some("Meta AI is not available in this region"),
         ),
         StatusCode::FORBIDDEN => {
-            if body_lower.contains("cloudflare") || body_lower.contains("challenge") {
+            if body_lower.contains("cloudflare") || body_lower.contains("captcha") {
                 item(
                     UnlockState::Unknown,
                     None,
@@ -33,9 +33,9 @@ pub(crate) fn parse_meta_ai_response(status: StatusCode, _url: &str, body: &str)
                 )
             } else {
                 item(
-                    UnlockState::Blocked,
+                    UnlockState::Unknown,
                     None,
-                    Some("Meta AI returned 403 for this exit region"),
+                    Some("Meta AI returned 403 (WAF/TLS blocked); availability unconfirmed"),
                 )
             }
         }

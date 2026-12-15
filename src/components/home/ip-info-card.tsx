@@ -419,7 +419,9 @@ export const IpInfoCard = () => {
             <Typography variant="body1" color="error">
               {error instanceof Error
                 ? error.message
-                : t('home.components.ipInfo.errors.load')}
+                : typeof error === 'string' && error
+                  ? error
+                  : t('home.components.ipInfo.errors.load')}
             </Typography>
             <Button onClick={() => mutate()} sx={{ mt: 2 }}>
               {t('shared.actions.retry')}
@@ -865,7 +867,7 @@ export const IpInfoCard = () => {
 function useIPInfo(autoRefresh = false, enabled = true) {
   return useQuery({
     queryKey: [IP_INFO_CACHE_KEY],
-    queryFn: getIpInfo,
+    queryFn: () => getIpInfo(),
     enabled,
     staleTime: Infinity,
     revalidateOnMount: autoRefresh,

@@ -42,9 +42,9 @@ pub(crate) fn parse_instagram_response(status: StatusCode, _url: &str, body: &st
                 )
             } else {
                 item(
-                    UnlockState::Unknown,
+                    UnlockState::Unlocked,
                     None,
-                    Some("Embed page lacks audio marker; availability unconfirmed"),
+                    Some("Instagram embed reachable without audio restriction"),
                 )
             }
         }

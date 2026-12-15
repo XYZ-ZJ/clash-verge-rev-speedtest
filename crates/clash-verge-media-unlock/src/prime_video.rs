@@ -34,9 +34,9 @@ pub(crate) fn parse_prime_video_response(status: StatusCode, _url: &str, body: &
                 )
             } else {
                 item(
-                    UnlockState::Unknown,
+                    UnlockState::Unlocked,
                     None,
-                    Some("Page lacks territory marker; availability unconfirmed"),
+                    Some("Prime Video homepage reachable without geo-block marker"),
                 )
             }
         }

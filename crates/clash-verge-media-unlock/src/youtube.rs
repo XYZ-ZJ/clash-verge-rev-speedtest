@@ -38,6 +38,12 @@ pub(crate) fn parse_youtube_response(status: StatusCode, _url: &str, body: &str)
                     region,
                     Some("Premium page reachable; subscription availability may still vary"),
                 )
+            } else if region.is_some() {
+                item(
+                    UnlockState::Unlocked,
+                    region,
+                    Some("Premium page reachable with region marker"),
+                )
             } else {
                 item(
                     UnlockState::Unknown,

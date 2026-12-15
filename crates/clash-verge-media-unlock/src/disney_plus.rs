@@ -88,6 +88,25 @@ pub(super) async fn check_disney_plus(client: &Client) -> UnlockItem {
     {
         Ok(response) => {
             let status = response.status();
+            if status == StatusCode::UNAUTHORIZED {
+                if let Ok(home_resp) = client.get("https://www.disneyplus.com/").send().await {
+                    let home_status = home_resp.status();
+                    let home_body = crate::utils::read_text_limited(home_resp, crate::utils::MAX_UNLOCK_BODY_BYTES)
+                        .await
+                        .unwrap_or_default();
+                    let lower = home_body.to_ascii_lowercase();
+                    if home_status.is_success()
+                        && !lower.contains("not available in your region")
+                        && !lower.contains("sorry, disney+ is not available")
+                    {
+                        return item(
+                            UnlockState::Unlocked,
+                            None,
+                            Some("Disney+ homepage reachable without geo-block marker"),
+                        );
+                    }
+                }
+            }
             let body = crate::utils::read_text_limited(response, crate::utils::MAX_UNLOCK_BODY_BYTES)
                 .await
                 .unwrap_or_default();

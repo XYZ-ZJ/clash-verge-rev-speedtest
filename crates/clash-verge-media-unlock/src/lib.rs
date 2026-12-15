@@ -32,6 +32,7 @@ const MAX_CONCURRENT_CHECKS: usize = 4;
 const CHECK_BUDGET: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 enum UnlockCheck {
     BilibiliChinaMainland,
     BilibiliHkMcTw,
@@ -54,23 +55,16 @@ enum UnlockCheck {
 
 impl UnlockCheck {
     const ALL: &[Self] = &[
-        Self::BilibiliChinaMainland,
-        Self::BilibiliHkMcTw,
-        Self::ChatGptWeb,
-        Self::Claude,
-        Self::Copilot,
-        Self::Gemini,
-        Self::MetaAi,
-        Self::MuseAi,
-        Self::YouTubePremium,
-        Self::BahamutAnime,
-        Self::Netflix,
-        Self::DisneyPlus,
-        Self::PrimeVideo,
-        Self::Spotify,
         Self::TikTok,
+        Self::DisneyPlus,
+        Self::Netflix,
+        Self::YouTubePremium,
+        Self::PrimeVideo,
+        Self::ChatGptWeb,
         Self::Reddit,
         Self::InstagramAudio,
+        Self::MetaAi,
+        Self::Spotify,
     ];
 
     fn from_name(name: &str) -> Option<Self> {

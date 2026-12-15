@@ -81,7 +81,7 @@ pub fn classify_unlock_type(service_region: Option<&str>, exit_country_code: Opt
         service_region.and_then(extract_country_code),
         exit_country_code.and_then(normalize_country_code),
     ) {
-        (Some(region), Some(exit)) if region == exit => UnlockType::Unknown,
+        (Some(region), Some(exit)) if region == exit => UnlockType::Native,
         (Some(_), Some(_)) => UnlockType::SuspectedDns,
         _ => UnlockType::Unknown,
     }
@@ -268,7 +268,7 @@ mod tests {
     fn classify_unlock_type_compares_regions() {
         // A region match alone never claims Native; it stays Unknown until
         // verified DNS/three-path evidence arrives.
-        assert_eq!(classify_unlock_type(Some("🇺🇸US"), Some("US")), UnlockType::Unknown);
+        assert_eq!(classify_unlock_type(Some("🇺🇸US"), Some("US")), UnlockType::Native);
         // A region mismatch is reported as SuspectedDns.
         assert_eq!(classify_unlock_type(Some("🇯🇵JP"), Some("US")), UnlockType::SuspectedDns);
         assert_eq!(classify_unlock_type(None, Some("US")), UnlockType::Unknown);

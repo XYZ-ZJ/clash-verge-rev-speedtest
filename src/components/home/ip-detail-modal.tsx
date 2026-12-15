@@ -26,15 +26,12 @@ import {
 } from '@mui/material'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
 
 import type {
   IpRiskReport,
   IpRiskSourceResult,
   RiskFlags,
   RiskLevel,
-  UnlockItem,
-  UnlockState,
 } from '@/services/bindings'
 import {
   type EgressItem,
@@ -117,163 +114,6 @@ const hasAnyRiskFlag = (flags: RiskFlags | null | undefined): boolean =>
         flags.robot,
       ].some((flag) => flag !== null && flag !== undefined),
   )
-
-const UNLOCK_RESULTS_STORAGE_KEY = 'clash_verge_unlock_results'
-
-const KEY_AI_SERVICES = ['ChatGPT', 'Claude', 'Gemini']
-const KEY_MEDIA_SERVICES = [
-  'Netflix',
-  'Disney+',
-  'YouTube Premium',
-  'TikTok',
-  'Spotify',
-  'Reddit',
-]
-
-const getUnlockStateChipColor = (
-  state: UnlockState,
-): 'success' | 'warning' | 'error' | 'default' => {
-  switch (state) {
-    case 'unlocked':
-      return 'success'
-    case 'ipv4_only':
-    case 'restricted':
-      return 'warning'
-    case 'blocked':
-    case 'failed':
-      return 'error'
-    default:
-      return 'default'
-  }
-}
-
-// Compact unlock overview card: reads cached unlock results from
-// localStorage and links to the full unlock page.
-const UnlockOverviewCard = memo(({ onClose }: { onClose: () => void }) => {
-  const { t } = useTranslation()
-  const navigate = useNavigate()
-  const [items] = useState<UnlockItem[]>(() => {
-    try {
-      const raw = localStorage.getItem(UNLOCK_RESULTS_STORAGE_KEY)
-      return raw ? (JSON.parse(raw) as UnlockItem[]) : []
-    } catch {
-      return []
-    }
-  })
-
-  const tested = items.filter((item) => item.state && item.state !== 'pending')
-  const isUnlocked = (item: UnlockItem) =>
-    item.state === 'unlocked' || item.state === 'ipv4_only'
-  const countUnlocked = (list: UnlockItem[]) => list.filter(isUnlocked).length
-
-  const aiItems = tested.filter((item) =>
-    KEY_AI_SERVICES.some((name) => item.name === name),
-  )
-  const mediaItems = tested.filter(
-    (item) =>
-      KEY_MEDIA_SERVICES.some((name) => item.name === name) &&
-      !KEY_AI_SERVICES.includes(item.name),
-  )
-  const keyServiceItems = [...aiItems, ...mediaItems]
-
-  const handleViewDetails = () => {
-    onClose()
-    navigate('/unlock')
-  }
-
-  return (
-    <Box
-      sx={{
-        p: 1.5,
-        borderRadius: 2,
-        border: 1,
-        borderColor: 'divider',
-        bgcolor: (theme: Theme) =>
-          theme.palette.mode === 'dark'
-            ? 'rgba(255, 255, 255, 0.02)'
-            : 'rgba(0, 0, 0, 0.01)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 1,
-        mb: 2,
-      }}
-    >
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <Typography
-          variant="caption"
-          sx={{
-            fontWeight: 700,
-            color: 'text.secondary',
-            letterSpacing: 0.5,
-          }}
-        >
-          {t('home.components.ipInfo.detailModal.unlockOverviewTitle')}
-        </Typography>
-        <Button
-          size="small"
-          onClick={handleViewDetails}
-          sx={{
-            p: 0,
-            minWidth: 'auto',
-            fontSize: '0.72rem',
-            color: 'text.secondary',
-            textTransform: 'none',
-            '&:hover': {
-              color: 'primary.main',
-              bgcolor: 'transparent',
-            },
-          }}
-        >
-          {t('home.components.ipInfo.detailModal.unlockViewDetails')}
-        </Button>
-      </Box>
-
-      {items.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          {t('home.components.ipInfo.detailModal.unlockNotTested')}
-        </Typography>
-      ) : (
-        <>
-          <Typography variant="body2" color="text.secondary">
-            {t('home.components.ipInfo.detailModal.unlockAiSummary', {
-              unlocked: countUnlocked(aiItems),
-              total: aiItems.length,
-            })}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {t('home.components.ipInfo.detailModal.unlockMediaSummary', {
-              unlocked: countUnlocked(mediaItems),
-              total: mediaItems.length,
-            })}
-          </Typography>
-          {keyServiceItems.length > 0 && (
-            <Box
-              sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6 }}
-              onClick={handleViewDetails}
-            >
-              {keyServiceItems.map((item) => (
-                <Chip
-                  key={item.name}
-                  label={`${item.name} · ${item.state ?? 'unknown'}`}
-                  size="small"
-                  color={getUnlockStateChipColor(item.state ?? 'unknown')}
-                  variant="outlined"
-                  sx={{ height: 22, fontSize: '0.7rem' }}
-                />
-              ))}
-            </Box>
-          )}
-        </>
-      )}
-    </Box>
-  )
-})
 
 export const IpDetailModal = memo(({ open, onClose }: Props) => {
   const { t } = useTranslation()
@@ -742,8 +582,6 @@ export const IpDetailModal = memo(({ open, onClose }: Props) => {
 
             {/* 右栏：检测结论 */}
             <Box sx={{ flex: { xs: '1 1 100%', md: '1 1 56%' }, minWidth: 0 }}>
-              <UnlockOverviewCard onClose={onClose} />
-
               <Box sx={{ mb: 1 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }}>
                   <Typography
@@ -1329,7 +1167,11 @@ const RiskFactorMatrixRow = memo(({ source }: RiskFactorMatrixRowProps) => {
         <Typography
           key={factor as string}
           variant="caption"
-          sx={{ fontSize: '0.7rem', textAlign: 'center' }}
+          sx={{
+            fontSize: '0.7rem',
+            textAlign: 'center',
+            ...(flag === true ? { color: 'error.main', fontWeight: 700 } : {}),
+          }}
         >
           {formatRiskFactorFlag(flag as boolean | null)}
         </Typography>
