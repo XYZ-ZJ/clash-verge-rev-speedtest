@@ -78,3 +78,6 @@
 
 ### 4. 测试结果
 - `cargo test -p clash-verge-media-unlock --lib`：**66 passed, 0 failed**。
+
+### 5. 补充说明：保留 `ip_risk.rs` 的 `curl` 回退（必须修改）
+- `src-tauri/src/feat/ip_risk.rs`：`IP.Check.Place` 会对 `reqwest` 默认 TLS 指纹返回 `403 Forbidden`（导致聚合风控全部报 `unexpected HTTP ...`）。因此已恢复 `fetch_via_curl` 子进程回退作为必须保留的修复，确保风控评分正常可用。
