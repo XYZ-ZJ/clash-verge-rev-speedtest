@@ -1578,7 +1578,7 @@ mod tests {
             HashMap::new(),
             global_merge,
             global_script,
-            &profile_name,
+            profile_name,
             &authoritative,
         )
         .await;
@@ -1588,7 +1588,7 @@ mod tests {
             result_map,
             profile_merge,
             profile_script,
-            &profile_name,
+            profile_name,
             &authoritative,
         )
         .await;
