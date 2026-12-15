@@ -100,8 +100,10 @@ async fn ensure_effect(
         Effect::LogFile => {
             let current = Config::verge().await.latest_arc();
             logger::update_log_config(
-                patch.app_log_max_size.or(current.app_log_max_size).unwrap_or(128),
-                patch.app_log_max_count.or(current.app_log_max_count).unwrap_or(8),
+                crate::config::clamp_log_max_size_kb(
+                    patch.app_log_max_size.or(current.app_log_max_size).unwrap_or(128),
+                ),
+                crate::config::clamp_log_max_count(patch.app_log_max_count.or(current.app_log_max_count).unwrap_or(8)),
             )
             .await?;
         }

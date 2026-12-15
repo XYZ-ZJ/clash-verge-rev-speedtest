@@ -1,11 +1,41 @@
 import { readFileSync } from 'fs'
 
-import axios from 'axios'
-
+import {
+  formatTelegramMessage,
+  splitTelegramMessage,
+} from './lib/telegram-helpers.mjs'
 import { log_error, log_info, log_success } from './utils.mjs'
 
 const CHAT_ID_RELEASE = process.env.TELEGRAM_CHAT_ID || '@clash_verge_re' // 正式发布频道
 const CHAT_ID_TEST = process.env.TELEGRAM_TEST_CHAT_ID || '@vergetest' // 测试频道
+
+async function sendTelegramMessage(chatId, content, repository, version) {
+  const response = await fetch(
+    `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: content,
+        link_preview_options: {
+          is_disabled: false,
+          url: `https://github.com/${repository}/releases/tag/v${encodeURIComponent(version)}`,
+          prefer_large_media: true,
+        },
+        parse_mode: 'HTML',
+      }),
+      signal: AbortSignal.timeout(15000),
+    },
+  )
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    throw new Error(
+      `Telegram API responded with ${response.status}: ${body || response.statusText}`,
+    )
+  }
+}
 
 async function sendTelegramNotification() {
   if (!process.env.TELEGRAM_BOT_TOKEN) {
@@ -43,88 +73,22 @@ async function sendTelegramNotification() {
     releaseContent = '更多新功能现已支持，详细更新日志请查看发布页面。'
   }
 
-  function convertMarkdownToTelegramHTML(content) {
-    // Strip stray HTML tags and markdown bold from heading text
-    const cleanHeading = (text) =>
-      text
-        .replace(/<\/?[^>]+>/g, '')
-        .replace(/\*\*/g, '')
-        .trim()
-    return content
-      .split('\n')
-      .map((line) => {
-        if (line.trim().length === 0) {
-          return ''
-        } else if (line.startsWith('## ')) {
-          return `<b>${cleanHeading(line.replace('## ', ''))}</b>`
-        } else if (line.startsWith('### ')) {
-          return `<b>${cleanHeading(line.replace('### ', ''))}</b>`
-        } else if (line.startsWith('#### ')) {
-          return `<b>${cleanHeading(line.replace('#### ', ''))}</b>`
-        } else {
-          let processedLine = line.replace(
-            /\[([^\]]+)\]\(([^)]+)\)/g,
-            (match, text, url) => {
-              const encodedUrl = encodeURI(url)
-              return `<a href="${encodedUrl}">${text}</a>`
-            },
-          )
-          processedLine = processedLine.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-          return processedLine
-        }
-      })
-      .join('\n')
-  }
-
-  function normalizeDetailsTags(content) {
-    return content
-      .replace(
-        /<summary>\s*<strong>\s*(.*?)\s*<\/strong>\s*<\/summary>/g,
-        '\n<b>$1</b>\n',
-      )
-      .replace(/<summary>\s*(.*?)\s*<\/summary>/g, '\n<b>$1</b>\n')
-      .replace(/<\/?details>/g, '')
-      .replace(/<\/?strong>/g, (m) => (m === '</strong>' ? '</b>' : '<b>'))
-      .replace(/<br\s*\/?>/g, '\n')
-  }
-
-  function sanitizeTelegramHTML(content) {
-    const allowedTag =
-      /^<\/?(?:b|strong|i|em|u|ins|s|strike|del|a|code|pre|blockquote|tg-spoiler|tg-emoji)(?:\s[^<>]*)?>$/i
-    // Match tags or lone brackets separately so stray changelog text cannot swallow a real tag.
-    return content.replace(/<\/?[a-z][^<>]*>|[<>]/gi, (token) => {
-      if (token === '<') return '&lt;'
-      if (token === '>') return '&gt;'
-      return allowedTag.test(token)
-        ? token
-        : token.replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    })
-  }
-
-  releaseContent = normalizeDetailsTags(releaseContent)
-  const formattedContent = sanitizeTelegramHTML(
-    convertMarkdownToTelegramHTML(releaseContent),
-  )
-
-  const releaseTitle = isAutobuild ? '滚动更新版发布' : '正式发布'
-  const encodedVersion = encodeURIComponent(version)
-  const releaseTag = isAutobuild ? 'autobuild' : `v${version}`
-  const content = `<b>🎉 <a href="https://github.com/${repository}/releases/tag/${releaseTag}">Clash Verge Rev v${version}</a> ${releaseTitle}</b>\n\n${formattedContent}`
+  const content = formatTelegramMessage({
+    version,
+    buildType,
+    downloadUrl,
+    updateLogs: releaseContent,
+    repository,
+    isAutobuild,
+  })
 
   try {
-    await axios.post(
-      `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
-      {
-        chat_id: chatId,
-        text: content,
-        link_preview_options: {
-          is_disabled: false,
-          url: `https://github.com/${repository}/releases/tag/v${encodedVersion}`,
-          prefer_large_media: true,
-        },
-        parse_mode: 'HTML',
-      },
-    )
+    // Send oversized changelogs as sequential chunks so the Telegram
+    // API never rejects a message longer than 4096 characters.
+    const chunks = splitTelegramMessage(content)
+    for (const chunk of chunks) {
+      await sendTelegramMessage(chatId, chunk, repository, version)
+    }
     log_success(`✅ Telegram 通知发送成功到 ${chatId}`)
   } catch (error) {
     log_error(

@@ -18,8 +18,14 @@ async fn logger_config() -> Result<LoggerConfig> {
         let verge = verge_guard.latest_arc();
         (
             verge.get_log_level(),
-            verge.app_log_max_size.unwrap_or(128),
-            verge.app_log_max_count.unwrap_or(8),
+            verge
+                .app_log_max_size
+                .map(crate::config::clamp_log_max_size_kb)
+                .unwrap_or(128),
+            verge
+                .app_log_max_count
+                .map(crate::config::clamp_log_max_count)
+                .unwrap_or(8),
         )
     };
     Ok(LoggerConfig {
@@ -42,6 +48,8 @@ pub async fn init() -> Result<()> {
 }
 
 pub async fn update_log_config(log_max_size: u64, log_max_count: usize) -> Result<()> {
+    let log_max_size = crate::config::clamp_log_max_size_kb(log_max_size);
+    let log_max_count = crate::config::clamp_log_max_count(log_max_count);
     Logger::global().update_log_config(log_max_size, log_max_count)?;
 
     // The service writer is auxiliary to the local logger. Synchronize it only

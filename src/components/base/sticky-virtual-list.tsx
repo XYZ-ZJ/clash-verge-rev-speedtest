@@ -80,6 +80,9 @@ export const StickyVirtualList = forwardRef(function StickyVirtualListInner<
   const scrollEndIntervalsRef = useRef<Set<ReturnType<typeof setInterval>>>(
     new Set(),
   )
+  // Pending waitForScrollEnd resolvers, resolved on unmount so callers never
+  // await a promise that can no longer settle.
+  const scrollEndResolversRef = useRef<Set<() => void>>(new Set())
   const getEstimatedItemHeight = useCallback(
     (index: number) =>
       isGroupItem(items[index], index)
@@ -175,9 +178,12 @@ export const StickyVirtualList = forwardRef(function StickyVirtualListInner<
 
   useEffect(() => {
     const intervals = scrollEndIntervalsRef.current
+    const resolvers = scrollEndResolversRef.current
     return () => {
       intervals.forEach((interval) => clearInterval(interval))
       intervals.clear()
+      resolvers.forEach((resolve) => resolve())
+      resolvers.clear()
     }
   }, [])
 
@@ -195,17 +201,22 @@ export const StickyVirtualList = forwardRef(function StickyVirtualListInner<
       waitForScrollEnd: () => {
         return new Promise((resolve) => {
           let maxCheckCount = 5
+          const finish = () => {
+            clearInterval(interval)
+            scrollEndIntervalsRef.current.delete(interval)
+            scrollEndResolversRef.current.delete(finish)
+            resolve()
+          }
           const interval = setInterval(() => {
             if (!rowVirtualizer.isScrolling || maxCheckCount < 0) {
-              clearInterval(interval)
-              scrollEndIntervalsRef.current.delete(interval)
-              resolve()
+              finish()
               return
             }
 
             maxCheckCount -= 1
           }, 100)
           scrollEndIntervalsRef.current.add(interval)
+          scrollEndResolversRef.current.add(finish)
         })
       },
     }),
@@ -286,6 +297,9 @@ export const StickyVirtualList = forwardRef(function StickyVirtualListInner<
               key={virtualRow.key}
               ref={rowVirtualizer.measureElement}
               data-index={virtualRow.index}
+              // Hidden measurement duplicates of group headers must not be
+              // exposed to assistive tech or focus.
+              {...(isGroup && { 'aria-hidden': true, inert: true })}
               style={{
                 left: 0,
                 position: 'absolute',

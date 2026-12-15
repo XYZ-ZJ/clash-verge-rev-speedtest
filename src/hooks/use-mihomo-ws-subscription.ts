@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Message, type MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
 import { setCacheData, useQuery } from '@/services/query-client'
-
-const RECONNECT_DELAY_MS = 1000
+import { type WsBackoff, createWsBackoff } from '@/utils/ws-backoff'
 
 interface SharedSubscriptionOwner {
   handleMessage: (data: string) => void
@@ -20,6 +19,7 @@ interface SharedSubscriptionEntry {
   owners: Set<SharedSubscriptionOwner>
   activeOwner: SharedSubscriptionOwner | null
   closed: boolean
+  backoff: WsBackoff
   connectWs: () => Promise<void>
   scheduleReconnect: () => Promise<void>
 }
@@ -68,6 +68,7 @@ const createSharedSubscriptionEntry = (
     owners: new Set(),
     activeOwner: null,
     closed: false,
+    backoff: createWsBackoff(),
     connectWs: async () => {},
     scheduleReconnect: async () => {},
   }
@@ -114,13 +115,17 @@ const createSharedSubscriptionEntry = (
       entry.ws = ws
       connected = null
       clearReconnectTimer()
+      entry.backoff.reset()
     } catch (ignoreError) {
       if (connected && !entry.ws) {
         await connected.close().catch(() => {})
       }
       if (!entry.closed && !entry.ws) {
         clearReconnectTimer()
-        entry.reconnectTimer = setTimeout(entry.connectWs, RECONNECT_DELAY_MS)
+        entry.reconnectTimer = setTimeout(
+          entry.connectWs,
+          entry.backoff.nextDelayMs(),
+        )
       }
     } finally {
       entry.connecting = false
@@ -133,7 +138,10 @@ const createSharedSubscriptionEntry = (
     clearReconnectTimer()
     await closeSharedSocket(entry)
     if (!entry.closed) {
-      entry.reconnectTimer = setTimeout(entry.connectWs, RECONNECT_DELAY_MS)
+      entry.reconnectTimer = setTimeout(
+        entry.connectWs,
+        entry.backoff.nextDelayMs(),
+      )
     }
   }
 
@@ -269,6 +277,9 @@ export const useMihomoWsSubscription = <T>(
           clearTimeout(timerId)
           timerId = null
         }
+        // Flush any throttled buffered message before disconnecting so the
+        // last update is never dropped on unmount.
+        flush()
       }
     } else {
       wrappedNext = baseNext

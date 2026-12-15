@@ -2,10 +2,18 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
 import { WS_ERROR_PREFIX } from '@/services/ws-protocol'
+import { createWsBackoff } from '@/utils/ws-backoff'
 
 const MAX_CLOSED_CONNS_NUM = 500
 const CONNECTION_UPDATE_THROTTLE_MS = 500
-const CONNECTION_RECONNECT_DELAY_MS = 1_000
+// Hidden tabs merge snapshots less aggressively to keep background CPU low
+// while visible pages stay responsive for live traffic stats.
+const CONNECTION_UPDATE_THROTTLE_HIDDEN_MS = 2000
+
+const currentThrottleMs = () =>
+  typeof document !== 'undefined' && document.hidden
+    ? CONNECTION_UPDATE_THROTTLE_HIDDEN_MS
+    : CONNECTION_UPDATE_THROTTLE_MS
 
 type ConnectionMetadata = IConnectionsItem['metadata']
 type ConnectionListener = () => void
@@ -232,16 +240,14 @@ const enqueueConnectionMessage = (messageData: string) => {
   pendingMessageData = messageData
   if (flushTimer) return
 
+  const throttleMs = currentThrottleMs()
   const elapsed = Date.now() - lastFlushAt
-  if (elapsed >= CONNECTION_UPDATE_THROTTLE_MS) {
+  if (elapsed >= throttleMs) {
     flushPendingMessage()
     return
   }
 
-  flushTimer = window.setTimeout(
-    flushPendingMessage,
-    CONNECTION_UPDATE_THROTTLE_MS - elapsed,
-  )
+  flushTimer = window.setTimeout(flushPendingMessage, throttleMs - elapsed)
 }
 
 const clearPendingMessage = () => {
@@ -266,6 +272,9 @@ const createSocketSupervisor = (options: {
 }): SocketSupervisor => {
   const { listeners, connectSocket, onText, closeLogLabel, onIdle } = options
   const hasSubscribers = () => listeners.size > 0
+  // Shared exponential-backoff supervisor pattern: 1s -> 2s -> ... -> 30s cap
+  // with jitter instead of a fixed-delay tight retry loop.
+  const backoff = createWsBackoff()
   let socket: MihomoWebSocket | null = null
   let connecting = false
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -294,7 +303,7 @@ const createSocketSupervisor = (options: {
     reconnectTimer = window.setTimeout(() => {
       reconnectTimer = null
       void connect()
-    }, CONNECTION_RECONNECT_DELAY_MS)
+    }, backoff.nextDelayMs())
   }
 
   const reconnect = async () => {
@@ -317,6 +326,7 @@ const createSocketSupervisor = (options: {
         return
       }
       socket = connected
+      backoff.reset()
       connected.addListener((message) => {
         if (socket !== connected) return
         if (message.type !== 'Text') return
@@ -341,6 +351,13 @@ const createSocketSupervisor = (options: {
     stopIfIdle: () => {
       if (hasSubscribers()) return
 
+      // Flush any throttled pending message before tearing the socket down so
+      // the last update is never dropped on idle.
+      if (flushTimer) {
+        window.clearTimeout(flushTimer)
+        flushTimer = null
+      }
+      flushPendingMessage()
       onIdle?.()
       clearReconnectTimer()
       void closeSocket()

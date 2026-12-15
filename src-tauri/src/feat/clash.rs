@@ -87,21 +87,6 @@ pub async fn change_clash_mode(mode: String) -> Result<(), String> {
     Ok(())
 }
 
-fn is_disallowed_direct_ip(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified(),
-        std::net::IpAddr::V6(v6) => {
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_unique_local()
-                || v6.is_unicast_link_local()
-                || v6
-                    .to_ipv4_mapped()
-                    .is_some_and(|v4| is_disallowed_direct_ip(std::net::IpAddr::V4(v4)))
-        }
-    }
-}
-
 async fn resolve_safe_direct_addr(host: &str, port: u16) -> anyhow::Result<std::net::SocketAddr> {
     let lower_host = host.trim_matches(['[', ']']).to_ascii_lowercase();
     if lower_host == "localhost"
@@ -112,7 +97,7 @@ async fn resolve_safe_direct_addr(host: &str, port: u16) -> anyhow::Result<std::
         anyhow::bail!("Refusing direct delay probe to local/internal host without proxy");
     }
     if let Ok(ip) = lower_host.parse::<std::net::IpAddr>() {
-        if is_disallowed_direct_ip(ip) {
+        if crate::utils::network::is_disallowed_public_ip(ip) {
             anyhow::bail!("Refusing direct delay probe to private/loopback IP without proxy");
         }
         return Ok(std::net::SocketAddr::new(ip, port));
@@ -121,7 +106,10 @@ async fn resolve_safe_direct_addr(host: &str, port: u16) -> anyhow::Result<std::
     if addrs.is_empty() {
         anyhow::bail!("Failed to resolve host for direct delay probe");
     }
-    if addrs.iter().any(|addr| is_disallowed_direct_ip(addr.ip())) {
+    if addrs
+        .iter()
+        .any(|addr| crate::utils::network::is_disallowed_public_ip(addr.ip()))
+    {
         anyhow::bail!("Refusing direct delay probe to resolved private/loopback IP without proxy");
     }
     Ok(addrs[0])

@@ -1,0 +1,187 @@
+{
+  "mihomo": {
+    "version": "v1.19.35",
+    "assets": {
+      "win32-x64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-v2-v1.19.35.zip",
+        "sha256": "51fbb44fc87c9a2f0f39b2734525114599120e9b2a0c604b921dc26a1c041186"
+      },
+      "win32-ia32": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-386-v1.19.35.zip",
+        "sha256": "0b1c077a61c8580ae5d679f48ff8366b8bfddd8862dfbdc9319b86ccce816527"
+      },
+      "win32-arm64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-arm64-v1.19.35.zip",
+        "sha256": "1c97ca17a867bad9a5052cb3a3e2773c7ae6da814acb662c6047549ed7c243d2"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-darwin-amd64-v2-go122-v1.19.35.gz",
+        "sha256": "adaa3d0b8cd5448d3dbd8aa939cd5c1b90856d5b1889d4bf3d7dff2ed729e6ac"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-darwin-arm64-go122-v1.19.35.gz",
+        "sha256": "01db91d0727da71f1b99dec4601307e4897f36b73c36c64717865ff04f824798"
+      },
+      "linux-x64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-v2-v1.19.35.gz",
+        "sha256": "26a8e371e4332edf8e1800e884ed26cadd91e1851c3b992bd189781e9edafc02"
+      },
+      "linux-ia32": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-386-v1.19.35.gz",
+        "sha256": "139ca52dd4514cbe27e49643885005e82058e9a52ec966d71ee4bf971a901423"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-arm64-v1.19.35.gz",
+        "sha256": "c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94"
+      },
+      "linux-arm": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-armv7-v1.19.35.gz",
+        "sha256": "d25c93042cbb908e84b48a02eb048fd134954d275b79fbe60d1da726614c8a68"
+      },
+      "linux-riscv64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-riscv64-v1.19.35.gz",
+        "sha256": "f74ab5c0cff22580fd1f2cbf50420261cc624b290d41fde659eec0b79a1bc40c"
+      },
+      "linux-loong64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-loong64-abi2-v1.19.35.gz",
+        "sha256": "2a24a924aab21c619ea53bd9bdbadd568f5c847f75c4636a57140d0e4db97a22"
+      }
+    }
+  },
+  "mihomoAlpha": {
+    "version": "alpha-89c812b",
+    "assets": {
+      "win32-x64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-amd64-v2-alpha-89c812b.zip",
+        "sha256": "98b7669eaf1fbb26e0c76026889431a363b0fa40eefbe457941a9c5d3dce1ea2"
+      },
+      "win32-ia32": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-386-alpha-89c812b.zip",
+        "sha256": "7cb9a1d0d1c29b6059c84f01726ed156ffc95baffc84bbe99dcd866f89eda20c"
+      },
+      "win32-arm64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-arm64-alpha-89c812b.zip",
+        "sha256": "20493e8ede7f8b3e443ce5af7527189f18f8905a0138d0d484aa5c5d9963303c"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-darwin-amd64-v1-go122-alpha-89c812b.gz",
+        "sha256": "22f16e38d34d79bba287dac25a895a8985a924516f3f047e1e408ef3823415da"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-darwin-arm64-go122-alpha-89c812b.gz",
+        "sha256": "42e883687619ff6b3d870ca816a5adff4dcf57566cb8f379bedd66ee3fe47910"
+      },
+      "linux-x64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-amd64-v2-alpha-89c812b.gz",
+        "sha256": "317c8cd322aee661b64c9ea7f0c21e3a7c08d518a49293486be744278f01db0f"
+      },
+      "linux-ia32": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-386-alpha-89c812b.gz",
+        "sha256": "c1696b9a0bdd315dd56984765ab0d863ce2b1e56e93ff1fbb227a0c2b42681b8"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-arm64-alpha-89c812b.gz",
+        "sha256": "0bd8b77373171cd718d5e33adbedf0934d55a093877f0e3f8217aae797748017"
+      },
+      "linux-arm": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-armv7-alpha-89c812b.gz",
+        "sha256": "ee7aacb9b39827d1e59f197618e4d2fadccb1ee6bdbea098706c2e93c021102a"
+      },
+      "linux-riscv64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-riscv64-alpha-89c812b.gz",
+        "sha256": "d57e9e3dfdc2adbf0c1b2e12af9b7be2445f91c215ddfee5af9ce92ba7b34121"
+      },
+      "linux-loong64": {
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-loong64-abi2-alpha-89c812b.gz",
+        "sha256": "4ebd057b1d2285e6570a2e0539f6fe54ea5c5158e776fb0703a14913849f0ee5"
+      }
+    }
+  },
+  "clashVergeServiceIpc": {
+    "version": "v2.7.7",
+    "assets": {
+      "x86_64-pc-windows-msvc": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-x86_64-pc-windows-msvc.zip",
+        "sha256": "91316df6662b0962d13dcf18f71d0182a62dc5a1a68769a3adc34cda07538bdf"
+      },
+      "i686-pc-windows-msvc": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-i686-pc-windows-msvc.zip",
+        "sha256": "c8d260b265406db72ce1a3393be91431b45de3694947c073788b382c0e4ea7c2"
+      },
+      "aarch64-pc-windows-msvc": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-aarch64-pc-windows-msvc.zip",
+        "sha256": "1da6de9fe25ddda2cf7c47c0beb21a323915902649a48616dfe7abb8914209f9"
+      },
+      "x86_64-apple-darwin": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-x86_64-apple-darwin.tar.gz",
+        "sha256": "452b313cf0c1ac570e30dd90e8dbb7f5956e959a501f52c89273742f901e188f"
+      },
+      "aarch64-apple-darwin": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-aarch64-apple-darwin.tar.gz",
+        "sha256": "7409022daad953ffd0ceb85d16d0705d9f8bfff20a2228f7bbd29aae72061bd4"
+      },
+      "x86_64-unknown-linux-gnu": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "eee1a676b4037abf89601eae6762afe9e8a78991e06f6e36c90fee45a75abf8f"
+      },
+      "i686-unknown-linux-gnu": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-i686-unknown-linux-gnu.tar.gz",
+        "sha256": "e6dce83d00472d0368a2fd7bb637026142a9f8da348a0dc07a48e761504d047c"
+      },
+      "aarch64-unknown-linux-gnu": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-aarch64-unknown-linux-gnu.tar.gz",
+        "sha256": "375c9838a31d54937594128f44dd492864891936830e31ef4a64832d1206d277"
+      },
+      "armv7-unknown-linux-gnueabihf": {
+        "url": "https://github.com/clash-verge-rev/clash-verge-service-ipc/releases/download/v2.7.7/clash-verge-service-ipc-v2.7.7-armv7-unknown-linux-gnueabihf.tar.gz",
+        "sha256": "13f30de4a45da78f9853d793c356fe2e7b20e4b70ad2bd85d629476ebc79acb4"
+      }
+    }
+  },
+  "resources": {
+    "Country.mmdb": {
+      "version": "58e9d88210c19388870c70ec83ca00980492761e",
+      "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/58e9d88210c19388870c70ec83ca00980492761e/country.mmdb",
+      "sha256": "c03dce77031b24ae3fe1aa1c2206cedf8cbbbd0b563002f6e83f71d72a8584aa"
+    },
+    "ASN.mmdb": {
+      "version": "58e9d88210c19388870c70ec83ca00980492761e",
+      "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/58e9d88210c19388870c70ec83ca00980492761e/GeoLite2-ASN.mmdb",
+      "sha256": "e8cede591d160c88646a255db7f25da9088bbc9fcf8a3301425e375da07f462b"
+    },
+    "geosite.dat": {
+      "version": "58e9d88210c19388870c70ec83ca00980492761e",
+      "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/58e9d88210c19388870c70ec83ca00980492761e/geosite.dat",
+      "sha256": "346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d"
+    },
+    "geoip.dat": {
+      "version": "58e9d88210c19388870c70ec83ca00980492761e",
+      "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/58e9d88210c19388870c70ec83ca00980492761e/geoip.dat",
+      "sha256": "51f2d65dc6427334235b09e1477963c087241d25f0c16bbf9da744d1f4b51013"
+    },
+    "enableLoopback.exe": {
+      "version": "20bf1cb008dcc47d07b3affd17a806c253d53eab",
+      "platform": "win32",
+      "url": "https://github.com/Kuingsmile/uwp-tool/releases/download/latest/EnableLoopback.exe",
+      "sha256": "f0c328376bd5ae0ef3b0eb19ac1f343c24a9abfe7bc1008d3b2f6ef3573d04d1",
+      "note": "Upstream tag is literally 'latest'; the download is always verified by SHA-256."
+    },
+    "SimpleSC": {
+      "version": "1.30",
+      "platform": "win32",
+      "url": "https://nsis.sourceforge.io/mediawiki/images/e/ef/NSIS_Simple_Service_Plugin_Unicode_1.30.zip",
+      "sha256": "58a58f257fc5906e3a0215f67ae7a72f468a8d7d7d3019065423eb704fbfaf66"
+    },
+    "webview2": {
+      "version": "133.0.3065.92",
+      "platform": "win32",
+      "architectures": ["x64", "arm64", "x86"],
+      "urlTemplate": "https://github.com/westinyang/WebView2RuntimeArchive/releases/download/133.0.3065.92/Microsoft.WebView2.FixedVersionRuntime.133.0.3065.92.{arch}.cab",
+      "sha256": {
+        "x64": "2e2ebde332fd319f89f769628574e94230a1c715a928a5b846eeec012e811242",
+        "arm64": "f4b2290895029cd57bffdea5fe5b25d7dbf4424f2ff352e9c3dccf885419ab85",
+        "x86": "a020cc9ca0cf61d00671a0765d9061a5f73abbfd0b156ebf6f76c441ee9c106e"
+      }
+    }
+  }
+}

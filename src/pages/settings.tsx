@@ -15,7 +15,7 @@ import { openExternalUrl } from '@/utils/open-external-url'
 const SettingPage = () => {
   const { t } = useTranslation()
 
-  const onError = (err: any) => {
+  const onError = (err: unknown) => {
     showNotice.error(err)
   }
 
@@ -50,6 +50,7 @@ const SettingPage = () => {
             size="medium"
             color="inherit"
             title={t('settings.page.actions.manual')}
+            aria-label={t('settings.page.actions.manual')}
             onClick={toGithubDoc}
           >
             <HelpOutlineRounded fontSize="inherit" />
@@ -58,6 +59,7 @@ const SettingPage = () => {
             size="medium"
             color="inherit"
             title={t('settings.page.actions.telegram')}
+            aria-label={t('settings.page.actions.telegram')}
             onClick={toTelegramChannel}
           >
             <Telegram fontSize="inherit" />
@@ -67,6 +69,7 @@ const SettingPage = () => {
             size="medium"
             color="inherit"
             title={t('settings.page.actions.github')}
+            aria-label={t('settings.page.actions.github')}
             onClick={toGithubRepo}
           >
             <GitHub fontSize="inherit" />

@@ -68,30 +68,6 @@ fn looks_like_svg(content: &[u8]) -> bool {
 const MAX_ICON_BYTES: usize = 2 * 1024 * 1024;
 const ALLOWED_ICON_EXTS: &[&str] = &["png", "ico", "jpg", "jpeg", "webp", "bmp", "icns", "svg"];
 
-fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                || v4.is_multicast()
-                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 0b0100_0000)
-        }
-        std::net::IpAddr::V6(v6) => {
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_unique_local()
-                || v6.is_unicast_link_local()
-                || v6.is_multicast()
-                || v6
-                    .to_ipv4_mapped()
-                    .is_some_and(|v4| is_disallowed_ip(std::net::IpAddr::V4(v4)))
-        }
-    }
-}
-
 fn validate_external_icon_url(raw_url: &str) -> CmdResult<tauri::Url> {
     let parsed = tauri::Url::parse(raw_url).map_err(|_| "invalid icon url")?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -109,7 +85,7 @@ fn validate_external_icon_url(raw_url: &str) -> CmdResult<tauri::Url> {
         return Err("refusing local or internal icon host".into());
     }
     if let Ok(ip) = lower_host.parse::<std::net::IpAddr>()
-        && is_disallowed_ip(ip)
+        && crate::utils::network::is_disallowed_public_ip(ip)
     {
         return Err("refusing private or loopback icon IP".into());
     }
@@ -123,6 +99,7 @@ fn is_safe_svg(content: &[u8]) -> bool {
         || text.contains("javascript:")
         || text.contains("vbscript:")
         || text.contains("<foreignobject")
+        || text.contains("<!entity")
         || text.contains("<iframe")
         || text.contains("<object")
         || text.contains("<embed")
@@ -130,7 +107,80 @@ fn is_safe_svg(content: &[u8]) -> bool {
         || text.contains("<set/")
         || text.contains("<set>")
         || text.contains("<animate")
+        || has_external_href(&text)
+        || has_external_css_url(&text)
         || has_svg_event_handler(&text))
+}
+
+/// Rejects `href` / `xlink:href` attributes pointing at external or script
+/// URLs, which would let a downloaded SVG phone home or execute code.
+/// Whitespace around the `=` sign is tolerated so `href = "https://..."` is
+/// still caught.
+fn has_external_href(lower_svg: &str) -> bool {
+    const EXTERNAL_PREFIXES: [&str; 5] = ["http://", "https://", "//", "javascript:", "data:text/html"];
+    let bytes = lower_svg.as_bytes();
+    let mut search_from = 0;
+    while let Some(rel) = lower_svg[search_from..].find("href") {
+        let attr_start = search_from + rel;
+        // The match must be a whole attribute name, so reject identifiers
+        // like `myhref` while still allowing the `xlink:` prefix.
+        let whole_attr = attr_start == 0
+            || !bytes[attr_start - 1].is_ascii_alphanumeric()
+                && bytes[attr_start - 1] != b'-'
+                && bytes[attr_start - 1] != b'_'
+                && bytes[attr_start - 1] != b'.';
+        let mut i = attr_start + "href".len();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if whole_attr && i < bytes.len() && bytes[i] == b'=' {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            let rest = &lower_svg[i..];
+            let value = match rest.as_bytes().first() {
+                Some(quote @ (b'"' | b'\'')) => {
+                    rest[1..].find(char::from(*quote)).map_or(rest, |end| &rest[1..1 + end])
+                }
+                _ => rest
+                    .split(|c: char| c.is_ascii_whitespace() || c == '>')
+                    .next()
+                    .unwrap_or_default(),
+            };
+            if EXTERNAL_PREFIXES.iter().any(|prefix| value.starts_with(prefix)) {
+                return true;
+            }
+            search_from = i + value.len();
+        } else {
+            search_from = attr_start + "href".len();
+        }
+    }
+    false
+}
+
+/// Rejects external CSS `url(...)` references (inside `<style>` blocks or
+/// `style=` attributes) that would let a downloaded SVG phone home, while
+/// allowing safe local fragment references like `url(#gradient1)`.
+fn has_external_css_url(lower_svg: &str) -> bool {
+    const EXTERNAL_PREFIXES: [&str; 3] = ["http://", "https://", "//"];
+    let bytes = lower_svg.as_bytes();
+    let mut search_from = 0;
+    while let Some(rel) = lower_svg[search_from..].find("url(") {
+        let mut i = search_from + rel + "url(".len();
+        // Tolerate whitespace and optional quotes between `url(` and the URL.
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b'"' || bytes[i] == b'\'') {
+            i += 1;
+        }
+        if EXTERNAL_PREFIXES
+            .iter()
+            .any(|prefix| lower_svg[i..].starts_with(prefix))
+        {
+            return true;
+        }
+        search_from = search_from + rel + "url(".len();
+    }
+    false
 }
 
 fn has_svg_event_handler(lower_svg: &str) -> bool {
@@ -232,7 +282,11 @@ async fn ensure_resolved_icon_host_safe(
         .await
         .stringify_err()?
         .collect();
-    if addrs.is_empty() || addrs.iter().any(|addr| is_disallowed_ip(addr.ip())) {
+    if addrs.is_empty()
+        || addrs
+            .iter()
+            .any(|addr| crate::utils::network::is_disallowed_public_ip(addr.ip()))
+    {
         return Err("refusing private or loopback resolved icon IP".into());
     }
     Ok(Some((lower_host, addrs)))
@@ -279,7 +333,16 @@ pub async fn download_icon_cache(url: String, name: String) -> CmdResult<String>
         fs::create_dir_all(&icon_cache_dir).await.stringify_err()?;
     }
 
-    let temp_name = format!("{icon_name}.downloading");
+    // Random suffix keeps concurrent downloads from colliding on a predictable name.
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).map_err(|err| format!("failed to generate random icon temp name: {err}"))?;
+    let temp_name = format!(
+        "{icon_name}-{}.downloading",
+        random
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<std::string::String>()
+    );
     let temp_path = ensure_icon_cache_target(&icon_cache_dir, temp_name.as_str())?;
 
     let mut response = fetch_icon_with_safe_redirects(parsed_url).await?;
@@ -319,18 +382,16 @@ pub async fn download_icon_cache(url: String, name: String) -> CmdResult<String>
         file.flush().await.stringify_err()?;
     }
 
-    if !icon_path.exists() {
-        match fs::rename(&temp_path, &icon_path).await {
-            Ok(_) => {}
-            Err(_) => {
-                let _ = temp_path.remove_if_exists().await;
-                if icon_path.exists() {
-                    return Ok(icon_path.to_string_lossy().into());
-                }
-            }
+    match fs::rename(&temp_path, &icon_path).await {
+        Ok(()) => {}
+        Err(_err) if icon_path.exists() => {
+            // Another writer won the race; keep the existing cache entry.
+            let _ = temp_path.remove_if_exists().await;
         }
-    } else {
-        let _ = temp_path.remove_if_exists().await;
+        Err(err) => {
+            let _ = temp_path.remove_if_exists().await;
+            return Err(format!("failed to finalize icon cache file: {err}").into());
+        }
     }
 
     Ok(icon_path.to_string_lossy().into())
@@ -398,5 +459,76 @@ pub async fn copy_icon_file(path: String, icon_info: IconInfo) -> CmdResult<Stri
         }
     } else {
         Err("file not found".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_svg_accepts_plain_markup() {
+        let svg =
+            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>"#;
+        assert!(is_safe_svg(svg));
+    }
+
+    #[test]
+    fn is_safe_svg_rejects_active_content() {
+        assert!(!is_safe_svg(br"<svg><script>alert(1)</script></svg>"));
+        assert!(!is_safe_svg(br"<svg><foreignObject><div>x</div></foreignObject></svg>"));
+        assert!(!is_safe_svg(br#"<!DOCTYPE svg [<!ENTITY x "y">]><svg>&x;</svg>"#));
+        assert!(!is_safe_svg(br#"<svg><image onclick="alert(1)" href="/a.png"/></svg>"#));
+    }
+
+    #[test]
+    fn is_safe_svg_rejects_external_href_references() {
+        assert!(!is_safe_svg(
+            br#"<svg><image href="https://evil.example.com/a.png"/></svg>"#
+        ));
+        assert!(!is_safe_svg(
+            br#"<svg><image href="http://evil.example.com/a.png"/></svg>"#
+        ));
+        assert!(!is_safe_svg(br#"<svg><image href="//evil.example.com/a.png"/></svg>"#));
+        assert!(!is_safe_svg(br#"<svg><image xlink:href="javascript:alert(1)"/></svg>"#));
+        assert!(!is_safe_svg(
+            br#"<svg><image href="data:text/html,<script>alert(1)</script>"/></svg>"#
+        ));
+    }
+
+    #[test]
+    fn is_safe_svg_allows_relative_and_fragment_hrefs() {
+        let svg = br##"<svg><image href="/images/a.png"/><use xlink:href="#icon"/></svg>"##;
+        assert!(is_safe_svg(svg));
+    }
+
+    #[test]
+    fn is_safe_svg_rejects_whitespace_around_href_equals() {
+        assert!(!is_safe_svg(
+            br#"<svg><use href = "https://evil.example/x.svg"/></svg>"#
+        ));
+        assert!(!is_safe_svg(br#"<svg><use href= "http://evil.example/x.svg"/></svg>"#));
+        assert!(!is_safe_svg(
+            br#"<svg><use xlink:href  =  "//evil.example/x.svg"/></svg>"#
+        ));
+    }
+
+    #[test]
+    fn is_safe_svg_rejects_external_css_urls() {
+        assert!(!is_safe_svg(
+            br#"<svg><rect style="fill: url(https://evil.example/a)"/></svg>"#
+        ));
+        assert!(!is_safe_svg(
+            br#"<svg><style>rect { background: url("//evil.example/b.png"); }</style></svg>"#
+        ));
+        assert!(!is_safe_svg(
+            br"<svg><style>rect { fill: url( 'https://evil.example/c' ); }</style></svg>"
+        ));
+    }
+
+    #[test]
+    fn is_safe_svg_allows_local_css_urls() {
+        let svg = br##"<svg><defs><linearGradient id="grad"/></defs><rect fill="url(#grad)" href="#local"/></svg>"##;
+        assert!(is_safe_svg(svg));
     }
 }

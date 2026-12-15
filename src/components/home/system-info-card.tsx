@@ -200,6 +200,7 @@ export const SystemInfoCard = () => {
           size="small"
           onClick={goToSettings}
           title={t('home.components.systemInfo.actions.settings')}
+          aria-label={t('home.components.systemInfo.actions.settings')}
         >
           <SettingsOutlined fontSize="small" />
         </IconButton>

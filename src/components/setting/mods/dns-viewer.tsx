@@ -56,7 +56,37 @@ const Item = styled(ListItem)(() => ({
   },
 }))
 
-type NameserverPolicy = Record<string, any>
+type NameserverPolicy = Record<string, string | string[]>
+
+type DnsConfig = Record<string, unknown>
+
+interface DnsConfigFields {
+  enable?: boolean
+  listen?: string
+  'enhanced-mode'?: string
+  'fake-ip-range'?: string
+  'fake-ip-range6'?: string
+  'fake-ip-filter-mode'?: string
+  'prefer-h3'?: boolean
+  'respect-rules'?: boolean
+  'use-hosts'?: boolean
+  'use-system-hosts'?: boolean
+  ipv6?: boolean
+  'fake-ip-filter'?: string[]
+  nameserver?: string[]
+  fallback?: string[]
+  'default-nameserver'?: string[]
+  'nameserver-policy'?: NameserverPolicy
+  'proxy-server-nameserver'?: string[]
+  'direct-nameserver'?: string[]
+  'direct-nameserver-follow-policy'?: boolean
+  'fallback-filter'?: {
+    geoip?: boolean
+    'geoip-code'?: string
+    ipcidr?: string[]
+    domain?: string[]
+  }
+}
 
 function parseNameserverPolicy(str: string): NameserverPolicy {
   const result: NameserverPolicy = {}
@@ -212,8 +242,8 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const [open, setOpen] = useState(false)
   const [visualization, setVisualization] = useState(true)
   const pendingFormSyncRef = useRef(false)
-  const loadedConfigRef = useRef<Record<string, any> | null>(null)
-  const previousSavedConfigRef = useRef<Record<string, any> | null>(null)
+  const loadedConfigRef = useRef<DnsConfig | null>(null)
+  const previousSavedConfigRef = useRef<DnsConfig | null>(null)
   const editorRef = useRef<MonacoEditorInstance | null>(null)
   const [values, setValues] = useState<{
     enable: boolean
@@ -277,11 +307,11 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
     '{ isInitValue: true }',
   )
 
-  const updateValuesFromConfig = useCallback((config: any) => {
+  const updateValuesFromConfig = useCallback((config: DnsConfig) => {
     if (!config) return
 
-    const dnsConfig = config.dns || {}
-    const hostsConfig = config.hosts || {}
+    const dnsConfig = (config.dns ?? {}) as Partial<DnsConfigFields>
+    const hostsConfig = (config.hosts ?? {}) as Record<string, unknown>
 
     const enhancedMode =
       dnsConfig['enhanced-mode'] || DEFAULT_DNS_CONFIG['enhanced-mode']
@@ -354,7 +384,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   }, [])
 
   const generateDnsConfig = useCallback(() => {
-    const dnsConfig: any = {
+    const dnsConfig: Record<string, unknown> = {
       enable: values.enable,
       listen: values.listen,
       'enhanced-mode': values.enhancedMode,
@@ -387,7 +417,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   }, [values])
 
   const updateYamlFromValues = useCallback(() => {
-    const config: Record<string, any> = {}
+    const config: Record<string, unknown> = {}
 
     const dnsConfig = generateDnsConfig()
     if (Object.keys(dnsConfig).length > 0) {
@@ -434,7 +464,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
       hosts: '',
     }
     setValues(defaults)
-    const defaultYamlConfig: Record<string, any> = {
+    const defaultYamlConfig: Record<string, unknown> = {
       dns: { ...DEFAULT_DNS_CONFIG },
       hosts: {},
     }
@@ -443,7 +473,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
   const updateValuesFromYaml = useCallback(() => {
     try {
-      const parsedYaml = yaml.load(yamlContent) as any
+      const parsedYaml = yaml.load(yamlContent) as DnsConfig
       if (!parsedYaml || parsedYaml.isInitValue) return
 
       updateValuesFromConfig(parsedYaml)
@@ -486,7 +516,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
       const dnsConfig = await getDnsConfigContent()
 
       if (dnsConfig !== null) {
-        const config = yaml.load(dnsConfig) as any
+        const config = yaml.load(dnsConfig) as DnsConfig
         const parsedObj = config && typeof config === 'object' ? config : null
         loadedConfigRef.current = parsedObj
         previousSavedConfigRef.current = parsedObj
@@ -515,7 +545,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
   const onSave = useLockFn(async () => {
     try {
-      let config: Record<string, any>
+      let config: Record<string, unknown>
 
       if (visualization) {
         const baseConfig =
@@ -540,7 +570,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
         if (typeof parsedConfig !== 'object' || parsedConfig === null) {
           throw new Error(t('settings.modals.dns.errors.invalid'))
         }
-        config = parsedConfig as Record<string, any>
+        config = parsedConfig as Record<string, unknown>
       }
 
       const rollbackConfig = previousSavedConfigRef.current
@@ -611,18 +641,22 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
     setYamlContent(value || '')
   }
 
-  const handleChange = (field: string) => (event: any) => {
-    const value =
-      event.target.type === 'checkbox'
-        ? event.target.checked
-        : event.target.value
+  const handleChange =
+    (field: string) =>
+    (event: {
+      target: { type?: string; checked?: boolean; value?: string }
+    }) => {
+      const value =
+        event.target.type === 'checkbox'
+          ? event.target.checked
+          : event.target.value
 
-    pendingFormSyncRef.current = true
-    setValues((prev) => ({
-      ...prev,
-      [field]: value,
-    }))
-  }
+      pendingFormSyncRef.current = true
+      setValues((prev) => ({
+        ...prev,
+        [field]: value,
+      }))
+    }
 
   return (
     <BaseDialog

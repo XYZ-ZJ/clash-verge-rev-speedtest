@@ -1,14 +1,31 @@
 use crate::config::Config;
 use crate::{
-    config::{DEFAULT_PAC, deserialize_encrypted, patch_opt_field, serialize_encrypted},
+    config::{
+        DEFAULT_PAC, clamp_auto_backup_interval, clamp_auto_delay_interval, clamp_latency_timeout, clamp_log_max_count,
+        clamp_log_max_size_kb, deserialize_encrypted, normalize_port, patch_opt_field, serialize_encrypted,
+    },
     constants::network,
     utils::{dirs, help},
 };
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clash_verge_logging::{Type, logging};
 use log::LevelFilter;
 use serde::{Deserialize, Serialize};
 use smartstring::alias::String;
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+/// Set when `verge.yaml` fails to parse, so `save_file()` refuses to silently
+/// overwrite the unreadable on-disk file with in-memory defaults.
+static VERGE_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Pure guard decision: block overwriting while the corrupt-load flag is set
+/// and the file still exists on disk.
+const fn corrupt_overwrite_guarded(load_failed: bool, path_exists: bool) -> bool {
+    load_failed && path_exists
+}
 
 /// ### `verge.yaml` schema
 #[derive(Default, Debug, Clone, Deserialize, Serialize, specta::Type)]
@@ -290,9 +307,24 @@ impl IVerge {
 
     pub async fn validate_and_fix_config() -> Result<()> {
         let config_path = dirs::verge_path()?;
+        let mut read_failed = false;
         let mut config = match help::read_yaml::<Self>(&config_path).await {
             Ok(config) => config,
-            Err(_) => Self::template(),
+            Err(err) => {
+                read_failed = true;
+                if config_path.exists() {
+                    // Preserve the corrupt bytes and queue a notice; the
+                    // template stays in memory until the user explicitly
+                    // recovers, so the corrupt file is never overwritten here.
+                    let backup = super::backup_corrupt_config_file(&config_path).ok().flatten();
+                    super::record_corrupt_config_notice(
+                        config_path.display().to_string(),
+                        backup.map(|p| p.display().to_string()).unwrap_or_default(),
+                        err.to_string(),
+                    );
+                }
+                Self::template()
+            }
         };
 
         let mut needs_fix = false;
@@ -319,7 +351,15 @@ impl IVerge {
             needs_fix = true;
         }
 
-        if needs_fix {
+        if read_failed {
+            // Do not persist the in-memory template over the unreadable file;
+            // the user decides whether to restore defaults explicitly.
+            logging!(
+                info,
+                Type::Config,
+                "verge.yaml is unreadable; keeping the in-memory template until the user restores defaults"
+            );
+        } else if needs_fix {
             logging!(debug, Type::Config, "正在保存修正后的配置文件...");
             help::save_yaml(&config_path, &config, Some("# Clash Verge Config")).await?;
             logging!(info, Type::Config, "配置文件修正完成，需要重新加载配置");
@@ -360,6 +400,9 @@ impl IVerge {
         match dirs::verge_path() {
             Ok(path) => match help::read_yaml::<Self>(&path).await {
                 Ok(mut config) => {
+                    // A clean parse clears the corrupt-load guard so the next
+                    // `save_file()` may write.
+                    VERGE_LOAD_FAILED.store(false, Ordering::Release);
                     if let Some(start_page) = config.start_page.clone()
                         && start_page == "/home"
                     {
@@ -368,6 +411,19 @@ impl IVerge {
                     config
                 }
                 Err(err) => {
+                    if path.exists() {
+                        // Preserve the corrupt bytes and queue a notice for the
+                        // frontend recovery prompt; defaults stay in memory only
+                        // and the overwrite guard blocks `save_file()` until the
+                        // user explicitly recovers.
+                        VERGE_LOAD_FAILED.store(true, Ordering::Release);
+                        let backup = super::backup_corrupt_config_file(&path).ok().flatten();
+                        super::record_corrupt_config_notice(
+                            path.display().to_string(),
+                            backup.map(|p| p.display().to_string()).unwrap_or_default(),
+                            err.to_string(),
+                        );
+                    }
                     logging!(error, Type::Config, "failed to read verge config: {err:#}");
                     Self::template()
                 }
@@ -450,7 +506,7 @@ impl IVerge {
             enable_external_controller: Some(false),
             enable_mcp_server: Some(false),
             mcp_port: Some(28890),
-            mcp_auth_mode: Some("none".into()),
+            mcp_auth_mode: Some("token".into()),
             mcp_allow_high_risk: Some(false),
             enable_mcp_bridge_discovery: Some(false),
             ..Self::default()
@@ -458,7 +514,40 @@ impl IVerge {
     }
 
     pub async fn save_file(&self) -> Result<()> {
-        help::save_yaml(&dirs::verge_path()?, &self, Some("# Clash Verge Config")).await
+        self.save_to_path(&dirs::verge_path()?).await
+    }
+
+    /// Write the config to an explicit path, honoring the corrupt-load guard.
+    /// While the load-failed flag is set, never overwrite the unreadable file;
+    /// recovery must go through `clear_verge_load_failed()` (or the
+    /// default-restore recovery command) after the user explicitly confirms.
+    pub async fn save_to_path(&self, path: &Path) -> Result<()> {
+        let path_exists = path.exists();
+        if corrupt_overwrite_guarded(VERGE_LOAD_FAILED.load(Ordering::Acquire), path_exists) {
+            bail!("refusing to overwrite unreadable verge.yaml; confirm recovery first via clear_verge_load_failed()");
+        }
+        help::save_yaml(path, self, Some("# Clash Verge Config")).await?;
+        VERGE_LOAD_FAILED.store(false, Ordering::Release);
+        Ok(())
+    }
+
+    /// Explicitly clear the corrupt-load guard so the next `save_file()` may
+    /// write. Called by the user-triggered recovery command after the user
+    /// confirms replacing or resetting the corrupt `verge.yaml`.
+    pub fn clear_verge_load_failed() {
+        VERGE_LOAD_FAILED.store(false, Ordering::Release);
+    }
+
+    /// Test-only: simulate a failed verge config load by setting the guard flag.
+    #[cfg(test)]
+    pub(crate) fn set_verge_load_failed_for_test() {
+        VERGE_LOAD_FAILED.store(true, Ordering::Release);
+    }
+
+    /// Test-only: inspect the corrupt-load guard state.
+    #[cfg(test)]
+    pub(crate) fn is_verge_load_failed() -> bool {
+        VERGE_LOAD_FAILED.load(Ordering::Acquire)
     }
 
     #[allow(clippy::cognitive_complexity)]
@@ -572,6 +661,42 @@ impl IVerge {
         patch_opt_field!(self, patch, mcp_auth_mode);
         patch_opt_field!(self, patch, mcp_allow_high_risk);
         patch_opt_field!(self, patch, enable_mcp_bridge_discovery);
+
+        // Keep numeric settings within sane bounds after patching. `mcp_port`
+        // is intentionally left untouched here: `mcp::prepare_reconcile`
+        // validates it and rejects invalid ports instead.
+        if let Some(size) = self.app_log_max_size {
+            self.app_log_max_size = Some(clamp_log_max_size_kb(size));
+        }
+        if let Some(count) = self.app_log_max_count {
+            self.app_log_max_count = Some(clamp_log_max_count(count));
+        }
+        if let Some(timeout) = self.default_latency_timeout {
+            self.default_latency_timeout = Some(clamp_latency_timeout(timeout));
+        }
+        if let Some(interval) = self.auto_delay_detection_interval_minutes {
+            self.auto_delay_detection_interval_minutes = Some(clamp_auto_delay_interval(interval));
+        }
+        if let Some(interval) = self.auto_backup_interval_hours {
+            self.auto_backup_interval_hours = Some(clamp_auto_backup_interval(interval));
+        }
+        #[cfg(not(target_os = "windows"))]
+        if let Some(port) = self.verge_redir_port {
+            self.verge_redir_port = Some(normalize_port(port, network::ports::DEFAULT_REDIR, "redir"));
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(port) = self.verge_tproxy_port {
+            self.verge_tproxy_port = Some(normalize_port(port, network::ports::DEFAULT_TPROXY, "tproxy"));
+        }
+        if let Some(port) = self.verge_mixed_port {
+            self.verge_mixed_port = Some(normalize_port(port, network::ports::DEFAULT_MIXED, "mixed"));
+        }
+        if let Some(port) = self.verge_socks_port {
+            self.verge_socks_port = Some(normalize_port(port, network::ports::DEFAULT_SOCKS, "socks"));
+        }
+        if let Some(port) = self.verge_port {
+            self.verge_port = Some(normalize_port(port, network::ports::DEFAULT_HTTP, "http"));
+        }
     }
 
     pub fn get_log_level(&self) -> LevelFilter {
@@ -588,5 +713,28 @@ impl IVerge {
         } else {
             LevelFilter::Info
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::corrupt_overwrite_guarded;
+
+    #[test]
+    fn guard_blocks_when_load_failed_and_file_exists() {
+        assert!(corrupt_overwrite_guarded(true, true));
+    }
+
+    #[test]
+    fn guard_allows_when_load_succeeded() {
+        assert!(!corrupt_overwrite_guarded(false, true));
+        assert!(!corrupt_overwrite_guarded(false, false));
+    }
+
+    #[test]
+    fn guard_allows_when_file_missing_even_if_load_failed() {
+        // A missing file means the user removed the corrupt config, so an
+        // overwrite is a fresh write rather than a silent replacement.
+        assert!(!corrupt_overwrite_guarded(true, false));
     }
 }

@@ -136,5 +136,11 @@
       "warn": "WARN",
       "error": "ERROR"
     }
+  },
+  "corruptConfig": {
+    "title": "Corrupt Config Files Detected",
+    "prompt": "Some config files could not be parsed and have been backed up with a .corrupt.* suffix:\n{{files}}\n\nRestore default configurations?",
+    "restoreDefault": "Restore Default",
+    "openBackup": "Open Backup Directory"
   }
 }

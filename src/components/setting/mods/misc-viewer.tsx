@@ -15,20 +15,67 @@ import { BaseDialog, DialogRef, Switch, TooltipIcon } from '@/components/base'
 import { useVerge } from '@/hooks/use-verge'
 import { showNotice } from '@/services/notice-service'
 
+// Shared input bounds, mirrored by the Rust clamping in
+// `src-tauri/src/config/bounds.rs`.
+const APP_LOG_MAX_SIZE_MIN = 16
+const APP_LOG_MAX_SIZE_MAX = 102400
+const APP_LOG_MAX_COUNT_MIN = 1
+const APP_LOG_MAX_COUNT_MAX = 64
+const AUTO_DELAY_INTERVAL_MIN = 1
+const AUTO_DELAY_INTERVAL_MAX = 1440
+const LATENCY_TIMEOUT_MIN = 500
+const LATENCY_TIMEOUT_MAX = 30000
+const DEFAULT_LATENCY_TIMEOUT = 10000
+
+const clampInt = (
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+) => {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(max, Math.max(min, Math.round(parsed)))
+}
+
+// Non-positive or invalid timeouts fall back to the default; the clamp also
+// prevents negative values and i16 overflow (> 32767).
+const clampLatencyTimeout = (value: unknown) =>
+  clampInt(
+    value,
+    LATENCY_TIMEOUT_MIN,
+    LATENCY_TIMEOUT_MAX,
+    DEFAULT_LATENCY_TIMEOUT,
+  )
+
 const buildInitialValues = (verge?: IVergeConfig | null) => ({
   appLogLevel: verge?.app_log_level ?? 'warn',
-  appLogMaxSize: verge?.app_log_max_size ?? 128,
-  appLogMaxCount: verge?.app_log_max_count ?? 8,
+  appLogMaxSize: clampInt(
+    verge?.app_log_max_size,
+    APP_LOG_MAX_SIZE_MIN,
+    APP_LOG_MAX_SIZE_MAX,
+    128,
+  ),
+  appLogMaxCount: clampInt(
+    verge?.app_log_max_count,
+    APP_LOG_MAX_COUNT_MIN,
+    APP_LOG_MAX_COUNT_MAX,
+    8,
+  ),
   autoCloseConnection: verge?.auto_close_connection ?? true,
   autoCheckUpdate: verge?.auto_check_update ?? true,
   enableBuiltinEnhanced: verge?.enable_builtin_enhanced ?? true,
   proxyLayoutColumn: verge?.proxy_layout_column || 6,
   enableAutoDelayDetection: verge?.enable_auto_delay_detection ?? false,
-  autoDelayDetectionIntervalMinutes:
-    verge?.auto_delay_detection_interval_minutes ?? 5,
+  autoDelayDetectionIntervalMinutes: clampInt(
+    verge?.auto_delay_detection_interval_minutes,
+    AUTO_DELAY_INTERVAL_MIN,
+    AUTO_DELAY_INTERVAL_MAX,
+    5,
+  ),
   defaultLatencyTest: verge?.default_latency_test || '',
   autoLogClean: verge?.auto_log_clean || 0,
-  defaultLatencyTimeout: verge?.default_latency_timeout || 10000,
+  defaultLatencyTimeout: clampLatencyTimeout(verge?.default_latency_timeout),
 })
 
 export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
@@ -61,7 +108,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
           values.autoDelayDetectionIntervalMinutes,
         default_latency_test: values.defaultLatencyTest,
         default_latency_timeout: values.defaultLatencyTimeout,
-        auto_log_clean: values.autoLogClean as any,
+        auto_log_clean: values.autoLogClean,
       })
       setOpen(false)
     } catch (err) {
@@ -121,7 +168,12 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             onChange={(e) =>
               setValues((v) => ({
                 ...v,
-                appLogMaxSize: Math.max(1, parseInt(e.target.value) || 128),
+                appLogMaxSize: clampInt(
+                  e.target.value,
+                  APP_LOG_MAX_SIZE_MIN,
+                  APP_LOG_MAX_SIZE_MAX,
+                  128,
+                ),
               }))
             }
             slotProps={{
@@ -153,7 +205,12 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             onChange={(e) =>
               setValues((v) => ({
                 ...v,
-                appLogMaxCount: Math.max(1, parseInt(e.target.value) || 1),
+                appLogMaxCount: clampInt(
+                  e.target.value,
+                  APP_LOG_MAX_COUNT_MIN,
+                  APP_LOG_MAX_COUNT_MAX,
+                  1,
+                ),
               }))
             }
             slotProps={{
@@ -335,9 +392,12 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             value={values.autoDelayDetectionIntervalMinutes}
             disabled={!values.enableAutoDelayDetection}
             onChange={(e) => {
-              const parsed = parseInt(e.target.value, 10)
-              const intervalMinutes =
-                Number.isFinite(parsed) && parsed > 0 ? parsed : 1
+              const intervalMinutes = clampInt(
+                e.target.value,
+                AUTO_DELAY_INTERVAL_MIN,
+                AUTO_DELAY_INTERVAL_MAX,
+                AUTO_DELAY_INTERVAL_MIN,
+              )
               setValues((v) => ({
                 ...v,
                 autoDelayDetectionIntervalMinutes: intervalMinutes,
@@ -394,11 +454,9 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             value={values.defaultLatencyTimeout}
             placeholder="10000"
             onChange={(e) => {
-              const parsed = Number.parseInt(e.target.value, 10)
               setValues((v) => ({
                 ...v,
-                defaultLatencyTimeout:
-                  Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0,
+                defaultLatencyTimeout: clampLatencyTimeout(e.target.value),
               }))
             }}
             slotProps={{

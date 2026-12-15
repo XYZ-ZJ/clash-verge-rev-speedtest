@@ -827,6 +827,10 @@ export const CurrentProxyCard = () => {
   const checkCurrentProxyDelay = useCallback(async () => {
     if (autoCheckInProgressRef.current) return
     if (isDirectMode) return
+    // Skip the check while the window is hidden: real-time updates already
+    // arrive via the event bus, so a hidden tab should not spend IPC/CPU
+    // (nor trigger a refreshProxy re-fetch) on background polling.
+    if (typeof document !== 'undefined' && document.hidden) return
 
     const groupName = selectedGroupName
     const proxyName = selectedProxyName
@@ -1019,6 +1023,7 @@ export const CurrentProxyCard = () => {
             <IconButton
               size="small"
               color="inherit"
+              aria-label={getSortTooltip()}
               onClick={handleSortTypeChange}
             >
               {getSortIcon()}

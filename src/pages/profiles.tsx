@@ -73,7 +73,11 @@ interface ProfileSwitchRequest {
   force: boolean
 }
 
-const debugProfileSwitch = (action: string, profile: string, extra?: any) => {
+const debugProfileSwitch = (
+  action: string,
+  profile: string,
+  extra?: Record<string, unknown>,
+) => {
   const timestamp = new Date().toISOString().substring(11, 23)
   debugLog(`[Profile-Debug][${timestamp}] ${action}: ${profile}`, extra || '')
 }
@@ -444,7 +448,7 @@ const ProfilePage = () => {
         } else {
           debugProfileSwitch('SWITCH_REJECTED', profile, outcome)
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error(`[Profile] 切换失败:`, err)
         showNotice.error(err, 4000)
       } finally {
@@ -566,7 +570,7 @@ const ProfilePage = () => {
           1000,
         )
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err, 3000)
     } finally {
       setActivatings([])
@@ -586,7 +590,7 @@ const ProfilePage = () => {
       if (current) {
         await onEnhance(false)
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err)
     } finally {
       setActivatings([])
@@ -615,7 +619,7 @@ const ProfilePage = () => {
             errorNotice: false,
           })
           throttleMutate()
-        } catch (err: any) {
+        } catch (err: unknown) {
           console.error(`更新订阅 ${uid} 失败:`, err)
         }
       }
@@ -766,7 +770,7 @@ const ProfilePage = () => {
       setBatchMode(false)
 
       showNotice.success('profiles.page.feedback.notifications.batchDeleted')
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err)
     } finally {
       setActivatings([])
@@ -807,6 +811,7 @@ const ProfilePage = () => {
                 size="small"
                 color="inherit"
                 title={t('profiles.page.batch.title')}
+                aria-label={t('profiles.page.batch.title')}
                 onClick={toggleBatchMode}
               >
                 <CheckBoxOutlineBlankRounded />
@@ -816,6 +821,7 @@ const ProfilePage = () => {
                 size="small"
                 color="inherit"
                 title={t('profiles.page.actions.updateAll')}
+                aria-label={t('profiles.page.actions.updateAll')}
                 onClick={onUpdateAll}
               >
                 <RefreshRounded />
@@ -825,6 +831,7 @@ const ProfilePage = () => {
                 size="small"
                 color="inherit"
                 title={t('profiles.page.actions.viewRuntimeConfig')}
+                aria-label={t('profiles.page.actions.viewRuntimeConfig')}
                 onClick={() => configRef.current?.open()}
               >
                 <TextSnippetOutlined />
@@ -834,6 +841,7 @@ const ProfilePage = () => {
                 size="small"
                 color="primary"
                 title={t('profiles.page.actions.reactivate')}
+                aria-label={t('profiles.page.actions.reactivate')}
                 onClick={() => onEnhance(true)}
               >
                 <LocalFireDepartmentRounded />
@@ -845,6 +853,9 @@ const ProfilePage = () => {
                   size="small"
                   color="warning"
                   title={t(
+                    'profiles.page.feedback.tooltips.forceRefreshStaleData',
+                  )}
+                  aria-label={t(
                     'profiles.page.feedback.tooltips.forceRefreshStaleData',
                   )}
                   onClick={onEmergencyRefresh}
@@ -871,6 +882,11 @@ const ProfilePage = () => {
                     ? t('profiles.page.batch.actions.deselectAll')
                     : t('profiles.page.batch.actions.selectAll')
                 }
+                aria-label={
+                  isAllSelected()
+                    ? t('profiles.page.batch.actions.deselectAll')
+                    : t('profiles.page.batch.actions.selectAll')
+                }
                 onClick={
                   isAllSelected() ? clearAllSelections : selectAllProfiles
                 }
@@ -887,6 +903,7 @@ const ProfilePage = () => {
                 size="small"
                 color="error"
                 title={t('profiles.page.batch.actions.delete')}
+                aria-label={t('profiles.page.batch.actions.delete')}
                 onClick={deleteSelectedProfiles}
                 disabled={selectedProfiles.size === 0}
               >
@@ -941,6 +958,7 @@ const ProfilePage = () => {
                   size="small"
                   sx={{ p: 0.5 }}
                   title={t('profiles.page.importForm.actions.paste')}
+                  aria-label={t('profiles.page.importForm.actions.paste')}
                   onClick={onCopyLink}
                 >
                   <ContentPasteRounded fontSize="inherit" />
@@ -950,6 +968,7 @@ const ProfilePage = () => {
                   size="small"
                   sx={{ p: 0.5 }}
                   title={t('shared.actions.clear')}
+                  aria-label={t('shared.actions.clear')}
                   onClick={() => setUrl('')}
                 >
                   <ClearRounded fontSize="inherit" />

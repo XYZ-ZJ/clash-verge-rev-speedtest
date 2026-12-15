@@ -81,6 +81,23 @@ pnpm run prebuild
 pnpm run prebuild --force  # Re-download and overwrite Mihomo core and service binaries
 ```
 
+### Sidecar and Resource Upgrades
+
+External binaries and resources (mihomo cores, `clash-verge-service-ipc`, geo rules, and helper tools) are supply-chain pinned in [`scripts/sidecars.manifest.json`](scripts/sidecars.manifest.json): every entry records the exact version, download URL, and SHA-256 digest. `pnpm prebuild` downloads each asset through `scripts/lib/manifest-verify.mjs`, which verifies the digest before the file is trusted; a mismatch deletes the unverified file and fails the build. There is no floating `latest` resolution for these assets.
+
+To upgrade a sidecar or resource:
+
+1. Update the version, pinned URL, and SHA-256 digest of the affected entry in `scripts/sidecars.manifest.json`. Compute the digest from the official release artifact (for example `sha256sum` / `Get-FileHash`) and never reuse a digest from a different version.
+2. Run the verification and rebuild checks:
+
+   ```bash
+   node --test scripts/manifest-verify.test.mjs
+   pnpm prebuild --force
+   ```
+
+   CI runs the same pinned downloads, so a digest that does not match the upstream artifact will fail there as well.
+3. Note the sidecar/core version update in the pull request description and in the release notes / `Changelog.md`.
+
 ### Prepare the Development Service Source
 
 `pnpm dev` builds the development service from a sibling checkout of [`clash-verge-service-ipc`](https://github.com/clash-verge-rev/clash-verge-service-ipc). The binaries downloaded by `pnpm prebuild` do not replace this source checkout.

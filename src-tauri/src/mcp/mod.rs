@@ -1,6 +1,8 @@
 pub mod auth;
+pub mod permissions;
 pub mod prompt;
 pub mod protocol;
+pub mod redact;
 pub mod resources;
 pub mod secret;
 pub mod server;
@@ -47,6 +49,7 @@ pub struct McpRuntimeStatus {
     pub auth_mode: String,
     pub allow_high_risk: bool,
     pub bridge_discovery: bool,
+    pub masked_token: Option<String>,
     pub recent_audits: Vec<McpAuditEntry>,
 }
 
@@ -65,7 +68,7 @@ impl Default for RuntimePolicy {
         Self {
             enabled: false,
             port: DEFAULT_MCP_PORT,
-            auth_mode: "none".to_owned(),
+            auth_mode: "token".to_owned(),
             token: None,
             allow_high_risk: false,
             bridge_discovery: false,
@@ -135,10 +138,35 @@ pub const fn validate_mcp_port(port: u16) -> bool {
     port >= 1024
 }
 
-fn normalize_auth_mode(raw: Option<&str>) -> String {
+/// Normalize a raw `mcp_auth_mode` setting.
+///
+/// Unknown values fail closed to `"token"` (never silently downgrade to
+/// the read-only `"none"` mode).
+pub fn normalize_auth_mode(raw: Option<&str>) -> String {
     match raw {
+        None => "token".to_owned(),
+        Some("none") => "none".to_owned(),
         Some("token") => "token".to_owned(),
-        _ => "none".to_owned(),
+        Some(other) => {
+            logging!(
+                warn,
+                Type::System,
+                "unknown MCP auth mode '{other}'; falling back to 'token'"
+            );
+            "token".to_owned()
+        }
+    }
+}
+
+/// Build a masked representation of a token for safe UI display.
+fn mask_token(token: &str) -> String {
+    let chars: Vec<char> = token.chars().collect();
+    if chars.len() <= 14 {
+        "****".to_owned()
+    } else {
+        let head: String = chars[..10].iter().collect();
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        format!("{head}****{tail}")
     }
 }
 
@@ -220,12 +248,14 @@ pub async fn prepare_reconcile(latest_verge: &IVerge, patched_port: Option<u16>)
         bail!("mcp_port must be between 1024 and 65535 (got {port})");
     }
 
-    let policy = build_policy_from_verge(latest_verge).await?;
+    let mut policy = build_policy_from_verge(latest_verge).await?;
     if policy.enabled && !validate_mcp_port(policy.port) {
         bail!("mcp_port must be between 1024 and 65535 (got {})", policy.port);
     }
     if policy.enabled && policy.auth_mode == "token" && policy.token.is_none() {
-        bail!("MCP token is not initialized; call ensure_key_exists before enabling token mode");
+        // First time enabling MCP in default token mode: generate and persist
+        // the 32-byte OS-RNG key automatically.
+        policy.token = Some(secret::ensure_key_exists().await?);
     }
 
     let (active_enabled, active_port) = {
@@ -297,7 +327,7 @@ pub async fn sync_policy_from_committed() {
 pub async fn init_on_startup() -> Result<()> {
     SHUTTING_DOWN.store(false, Ordering::Release);
     let verge = Config::verge().await.data_arc();
-    if verge.enable_mcp_server.unwrap_or(false) && verge.mcp_auth_mode.as_deref() == Some("token") {
+    if verge.enable_mcp_server.unwrap_or(false) && normalize_auth_mode(verge.mcp_auth_mode.as_deref()) == "token" {
         let _ = secret::ensure_key_exists().await?;
     }
     let pending = prepare_reconcile(&verge, None).await?;
@@ -336,6 +366,11 @@ pub fn runtime_status() -> McpRuntimeStatus {
         auth_mode: policy.auth_mode.clone(),
         allow_high_risk: policy.allow_high_risk,
         bridge_discovery: policy.bridge_discovery,
+        masked_token: if policy.auth_mode == "token" {
+            policy.token.as_deref().map(mask_token)
+        } else {
+            None
+        },
         recent_audits: recent_audits(),
     }
 }
@@ -345,5 +380,21 @@ fn stop_active_listener() {
         && let Some(tx) = active.shutdown_tx.take()
     {
         let _ = tx.send(());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_policy_uses_token_auth_mode() {
+        let policy = RuntimePolicy::default();
+        assert_eq!(policy.auth_mode, "token");
+    }
+
+    #[test]
+    fn unknown_auth_mode_falls_back_to_token() {
+        assert_eq!(normalize_auth_mode(Some("invalid")), "token");
     }
 }

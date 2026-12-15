@@ -10,7 +10,11 @@ import { glob } from 'glob'
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import { extract } from 'tar'
 
-import { resolveServiceRelease } from './service-release.mjs'
+import {
+  downloadAndVerifyFile,
+  loadSidecarManifest,
+  verifyFileSha256,
+} from './lib/manifest-verify.mjs'
 import { log_debug, log_error, log_info, log_success } from './utils.mjs'
 
 /** Prepares platform resources, caching versions and unchanged files unless `--force` is used. */
@@ -18,7 +22,6 @@ import { log_debug, log_error, log_info, log_success } from './utils.mjs'
 const cwd = process.cwd()
 const TEMP_DIR = path.join(cwd, 'node_modules/.verge')
 const FORCE = process.argv.includes('--force') || process.argv.includes('-f')
-const VERSION_CACHE_FILE = path.join(TEMP_DIR, '.version_cache.json')
 const HASH_CACHE_FILE = path.join(TEMP_DIR, '.hash_cache.json')
 
 const PLATFORM_MAP = {
@@ -68,42 +71,6 @@ const RESOURCES_DIR = path.join(cwd, 'src-tauri', 'resources')
 const SIDECAR_DIR = path.join(cwd, 'src-tauri', 'sidecar')
 // Linux service binaries are bundled as externalBin sidecars (see tauri.linux.conf.json)
 const SERVICE_DIR = platform === 'linux' ? SIDECAR_DIR : RESOURCES_DIR
-
-// Version cache
-async function loadVersionCache() {
-  try {
-    if (fs.existsSync(VERSION_CACHE_FILE)) {
-      const data = await fsp.readFile(VERSION_CACHE_FILE, 'utf-8')
-      return JSON.parse(data)
-    }
-  } catch (err) {
-    log_debug('Failed to load version cache:', err.message)
-  }
-  return {}
-}
-async function saveVersionCache(cache) {
-  try {
-    await fsp.mkdir(TEMP_DIR, { recursive: true })
-    await fsp.writeFile(VERSION_CACHE_FILE, JSON.stringify(cache, null, 2))
-    log_debug('Version cache saved')
-  } catch (err) {
-    log_debug('Failed to save version cache:', err.message)
-  }
-}
-async function getCachedVersion(key) {
-  const cache = await loadVersionCache()
-  const cached = cache[key]
-  if (cached && Date.now() - cached.timestamp < 3600000) {
-    log_info(`Using cached version for ${key}: ${cached.version}`)
-    return cached.version
-  }
-  return null
-}
-async function setCachedVersion(key, version) {
-  const cache = await loadVersionCache()
-  cache[key] = { version, timestamp: Date.now() }
-  await saveVersionCache(cache)
-}
 
 // File hash cache
 async function calculateFileHash(filePath) {
@@ -159,17 +126,14 @@ async function updateHashCache(targetPath) {
   }
 }
 
-// Mihomo release maps
-const META_ALPHA_VERSION_URL =
-  'https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/version.txt'
-const META_ALPHA_URL_PREFIX = `https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha`
-let META_ALPHA_VERSION
+// Supply-chain manifest: every download is pinned to an exact version, URL,
+// and SHA-256 digest (see scripts/sidecars.manifest.json). No floating
+// "latest" tag resolution happens here.
+const MANIFEST = loadSidecarManifest(
+  path.join(cwd, 'scripts', 'sidecars.manifest.json'),
+)
 
-const META_VERSION_URL =
-  'https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt'
-const META_URL_PREFIX = `https://github.com/MetaCubeX/mihomo/releases/download`
-let META_VERSION
-
+// Mihomo archive member maps (exe names inside the pinned archives)
 const META_ALPHA_MAP = {
   'win32-x64': 'mihomo-windows-amd64-v2',
   'win32-ia32': 'mihomo-windows-386',
@@ -198,73 +162,6 @@ const META_MAP = {
   'linux-loong64': 'mihomo-linux-loong64',
 }
 
-// Release discovery
-async function getLatestAlphaVersion() {
-  if (!FORCE) {
-    const cached = await getCachedVersion('META_ALPHA_VERSION')
-    if (cached) {
-      META_ALPHA_VERSION = cached
-      return
-    }
-  }
-  const options = {}
-  const httpProxy =
-    process.env.HTTP_PROXY ||
-    process.env.http_proxy ||
-    process.env.HTTPS_PROXY ||
-    process.env.https_proxy
-  if (httpProxy) options.agent = new HttpsProxyAgent(httpProxy)
-
-  try {
-    const response = await fetch(META_ALPHA_VERSION_URL, {
-      ...options,
-      method: 'GET',
-    })
-    if (!response.ok)
-      throw new Error(
-        `Failed to fetch ${META_ALPHA_VERSION_URL}: ${response.status}`,
-      )
-    META_ALPHA_VERSION = (await response.text()).trim()
-    log_info(`Latest alpha version: ${META_ALPHA_VERSION}`)
-    await setCachedVersion('META_ALPHA_VERSION', META_ALPHA_VERSION)
-  } catch (err) {
-    log_error('Error fetching latest alpha version:', err.message)
-    throw err
-  }
-}
-
-async function getLatestReleaseVersion() {
-  if (!FORCE) {
-    const cached = await getCachedVersion('META_VERSION')
-    if (cached) {
-      META_VERSION = cached
-      return
-    }
-  }
-  const options = {}
-  const httpProxy =
-    process.env.HTTP_PROXY ||
-    process.env.http_proxy ||
-    process.env.HTTPS_PROXY ||
-    process.env.https_proxy
-  if (httpProxy) options.agent = new HttpsProxyAgent(httpProxy)
-
-  try {
-    const response = await fetch(META_VERSION_URL, {
-      ...options,
-      method: 'GET',
-    })
-    if (!response.ok)
-      throw new Error(`Failed to fetch ${META_VERSION_URL}: ${response.status}`)
-    META_VERSION = (await response.text()).trim()
-    log_info(`Latest release version: ${META_VERSION}`)
-    await setCachedVersion('META_VERSION', META_VERSION)
-  } catch (err) {
-    log_error('Error fetching latest release version:', err.message)
-    throw err
-  }
-}
-
 if (!META_MAP[`${platform}-${arch}`]) {
   throw new Error(`mihomo unsupported platform "${platform}-${arch}"`)
 }
@@ -275,30 +172,34 @@ if (!META_ALPHA_MAP[`${platform}-${arch}`]) {
 function mihomoAlpha() {
   const name = META_ALPHA_MAP[`${platform}-${arch}`]
   const isWin = platform === 'win32'
-  const urlExt = isWin ? 'zip' : 'gz'
+  const asset = MANIFEST.mihomoAlpha.assets[`${platform}-${arch}`]
   return {
     name: 'verge-mihomo-alpha',
     targetFile: `verge-mihomo-alpha-${SIDECAR_HOST}${isWin ? '.exe' : ''}`,
     exeFile: `${name}${isWin ? '.exe' : ''}`,
-    zipFile: `${name}-${META_ALPHA_VERSION}.${urlExt}`,
-    downloadURL: `${META_ALPHA_URL_PREFIX}/${name}-${META_ALPHA_VERSION}.${urlExt}`,
+    zipFile: path.basename(new URL(asset.url).pathname),
+    downloadURL: asset.url,
+    sha256: asset.sha256,
   }
 }
 
 function mihomo() {
   const name = META_MAP[`${platform}-${arch}`]
   const isWin = platform === 'win32'
-  const urlExt = isWin ? 'zip' : 'gz'
+  const asset = MANIFEST.mihomo.assets[`${platform}-${arch}`]
   return {
     name: 'verge-mihomo',
     targetFile: `verge-mihomo-${SIDECAR_HOST}${isWin ? '.exe' : ''}`,
     exeFile: `${name}${isWin ? '.exe' : ''}`,
-    zipFile: `${name}-${META_VERSION}.${urlExt}`,
-    downloadURL: `${META_URL_PREFIX}/${META_VERSION}/${name}-${META_VERSION}.${urlExt}`,
+    zipFile: path.basename(new URL(asset.url).pathname),
+    downloadURL: asset.url,
+    sha256: asset.sha256,
   }
 }
 
-async function downloadFile(url, outPath) {
+// Fetcher that honors HTTP(S) proxy environment variables, passed to
+// downloadAndVerifyFile so pinned downloads keep proxy support.
+async function fetchWithProxy(url) {
   const options = {}
   const httpProxy =
     process.env.HTTP_PROXY ||
@@ -315,56 +216,49 @@ async function downloadFile(url, outPath) {
   if (!response.ok) {
     throw new Error(`Failed to download ${url}: status ${response.status}`)
   }
-
-  const buf = Buffer.from(await response.arrayBuffer())
-  if (buf.length === 0) {
-    throw new Error(`Downloaded empty payload for ${url}`)
-  }
-
-  if (url.endsWith('.gz') || url.endsWith('.tgz')) {
-    if (!(buf[0] === 0x1f && buf[1] === 0x8b)) {
-      throw new Error(
-        `Downloaded file for ${url} is not a valid gzip (magic mismatch).`,
-      )
-    }
-  } else if (url.endsWith('.zip')) {
-    if (!(buf[0] === 0x50 && buf[1] === 0x4b)) {
-      throw new Error(
-        `Downloaded file for ${url} is not a valid zip (magic mismatch).`,
-      )
-    }
-  }
-
-  await fsp.mkdir(path.dirname(outPath), { recursive: true })
-  const tmpPath = `${outPath}.download.${process.pid}`
-  try {
-    await fsp.writeFile(tmpPath, buf)
-    await fsp.rename(tmpPath, outPath)
-  } catch (err) {
-    await fsp.rm(tmpPath, { force: true }).catch(() => {})
-    throw err
-  }
-  log_success(`download finished: ${url}`)
+  return Buffer.from(await response.arrayBuffer())
 }
 
 async function resolveSidecar(binInfo) {
-  const { name, targetFile, zipFile, exeFile, downloadURL } = binInfo
+  const { name, targetFile, zipFile, exeFile, downloadURL, sha256 } = binInfo
   const sidecarPath = path.join(SIDECAR_DIR, targetFile)
   await fsp.mkdir(SIDECAR_DIR, { recursive: true })
-
-  if (!FORCE && fs.existsSync(sidecarPath)) {
-    log_success(`"${name}" already exists, skipping download`)
-    return
-  }
 
   const tempDir = path.join(TEMP_DIR, name)
   const tempZip = path.join(tempDir, zipFile)
   const tempExe = path.join(tempDir, exeFile)
+
+  if (!FORCE && fs.existsSync(sidecarPath)) {
+    // The manifest pins the digest of the archive, not of the extracted
+    // binary, so an existing sidecar is only reused when its cached
+    // archive still verifies against the manifest. A missing or
+    // mismatching archive means the sidecar cannot be trusted and is
+    // re-downloaded cleanly.
+    const cachedArchiveTrusted =
+      !sha256 ||
+      (fs.existsSync(tempZip) &&
+        (await verifyFileSha256(tempZip, sha256).catch(() => false)))
+    if (cachedArchiveTrusted) {
+      log_success(
+        `"${name}" already exists and its cached archive matches the manifest, skipping download`,
+      )
+      return
+    }
+    log_info(
+      `"${name}" cached archive missing or failed SHA-256 verification, re-downloading`,
+    )
+    await fsp.rm(sidecarPath, { force: true })
+  }
+
   await fsp.mkdir(tempDir, { recursive: true })
 
   try {
     if (!fs.existsSync(tempZip)) {
-      await downloadFile(downloadURL, tempZip)
+      await downloadAndVerifyFile(downloadURL, tempZip, sha256, fetchWithProxy)
+      log_success(`download finished: ${downloadURL}`)
+    } else {
+      // A cached archive is never trusted without verification.
+      await verifyFileSha256(tempZip, sha256)
     }
 
     if (zipFile.endsWith('.zip')) {
@@ -373,34 +267,26 @@ async function resolveSidecar(binInfo) {
         log_debug(`"${name}" entry: ${entry.entryName}`)
       })
       zip.extractAllTo(tempDir, true)
-      if (fs.existsSync(tempExe)) {
-        await fsp.rename(tempExe, sidecarPath)
-      } else {
-        const files = await fsp.readdir(tempDir)
-        const candidate = files.find(
-          (f) =>
-            f === path.basename(exeFile) ||
-            f.endsWith('.exe') ||
-            !f.includes('.'),
+      if (!fs.existsSync(tempExe)) {
+        throw new Error(
+          `Expected binary ${exeFile} not found in ${zipFile} for "${name}"`,
         )
-        if (!candidate)
-          throw new Error(`Expected binary not found in ${tempDir}`)
-        await fsp.rename(path.join(tempDir, candidate), sidecarPath)
       }
+      await fsp.rename(tempExe, sidecarPath)
       if (platform !== 'win32') await fsp.chmod(sidecarPath, 0o755)
       log_success(`unzip finished: "${name}"`)
     } else if (zipFile.endsWith('.tgz')) {
       await extract({ cwd: tempDir, file: tempZip })
       const files = await fsp.readdir(tempDir)
       log_debug(`"${name}" extracted files:`, files)
-      let extracted = files.find(
-        (f) =>
-          f === path.basename(exeFile) ||
-          f.startsWith('虚空终端-') ||
-          !f.includes('.'),
+      const extracted = files.find(
+        (f) => f === path.basename(exeFile) || f.startsWith('虚空终端-'),
       )
-      if (!extracted) extracted = files[0]
-      if (!extracted) throw new Error(`Expected file not found in ${tempDir}`)
+      if (!extracted) {
+        throw new Error(
+          `Expected file ${exeFile} not found in ${zipFile} for "${name}"`,
+        )
+      }
       await fsp.rename(path.join(tempDir, extracted), sidecarPath)
       await fsp.chmod(sidecarPath, 0o755)
       log_success(`tgz processed: "${name}"`)
@@ -436,7 +322,7 @@ async function resolveSidecar(binInfo) {
 }
 
 async function resolveResource(binInfo) {
-  const { file, downloadURL, localPath, dir } = binInfo
+  const { file, downloadURL, localPath, sha256, dir } = binInfo
   const baseDir = dir ?? RESOURCES_DIR
   const targetPath = path.join(baseDir, file)
 
@@ -447,12 +333,27 @@ async function resolveResource(binInfo) {
 
   if (downloadURL) {
     if (!FORCE && fs.existsSync(targetPath)) {
-      log_success(`"${file}" already exists, skipping download`)
-      return
+      if (sha256) {
+        try {
+          // Never trust a stale or tampered file: verify it against the
+          // pinned manifest digest before reusing it.
+          await verifyFileSha256(targetPath, sha256)
+          log_success(`"${file}" already exists and matches the manifest`)
+          return
+        } catch (err) {
+          log_info(
+            `"${file}" failed SHA-256 verification, re-downloading: ${err.message}`,
+          )
+        }
+      } else {
+        log_success(`"${file}" already exists, skipping download`)
+        return
+      }
     }
     await fsp.mkdir(baseDir, { recursive: true })
-    await downloadFile(downloadURL, targetPath)
+    await downloadAndVerifyFile(downloadURL, targetPath, sha256, fetchWithProxy)
     await updateHashCache(targetPath)
+    log_success(`download finished: ${downloadURL}`)
   }
 
   if (localPath) {
@@ -470,22 +371,27 @@ async function resolveResource(binInfo) {
 
 // Windows NSIS plugin
 const resolvePlugin = async () => {
-  const url =
-    'https://nsis.sourceforge.io/mediawiki/images/e/ef/NSIS_Simple_Service_Plugin_Unicode_1.30.zip'
+  const { url, sha256 } = MANIFEST.resources.SimpleSC
   const tempDir = path.join(TEMP_DIR, 'SimpleSC')
-  const tempZip = path.join(
-    tempDir,
-    'NSIS_Simple_Service_Plugin_Unicode_1.30.zip',
-  )
+  const tempZip = path.join(tempDir, path.basename(new URL(url).pathname))
   const tempDll = path.join(tempDir, 'SimpleSC.dll')
   const pluginDir = path.join(process.env.APPDATA || '', 'Local/NSIS')
   const pluginPath = path.join(pluginDir, 'SimpleSC.dll')
   await fsp.mkdir(pluginDir, { recursive: true })
   await fsp.mkdir(tempDir, { recursive: true })
-  if (!FORCE && fs.existsSync(pluginPath)) return
   try {
     if (!fs.existsSync(tempZip)) {
-      await downloadFile(url, tempZip)
+      await downloadAndVerifyFile(url, tempZip, sha256, fetchWithProxy)
+      log_success(`download finished: ${url}`)
+    } else {
+      // A cached archive is never trusted without verification.
+      await verifyFileSha256(tempZip, sha256)
+    }
+    if (!FORCE && fs.existsSync(pluginPath)) {
+      // The installed DLL is extracted from the manifest-verified archive
+      // above, so an existing install may be reused.
+      log_success(`"SimpleSC" already installed, skipping copy`)
+      return
     }
     const zip = new AdmZip(tempZip)
     zip
@@ -626,11 +532,13 @@ async function resolveServiceBundle() {
     }
     return
   }
-  const { archiveFile, downloadURL } = resolveServiceRelease(
-    cargoManifest,
-    SIDECAR_HOST,
-    platform,
-  )
+  const serviceAsset = MANIFEST.clashVergeServiceIpc.assets[SIDECAR_HOST]
+  if (!serviceAsset) {
+    throw new Error(
+      `clash-verge-service-ipc unsupported target "${SIDECAR_HOST}"`,
+    )
+  }
+  const archiveFile = path.basename(new URL(serviceAsset.url).pathname)
   const tempDir = path.join(TEMP_DIR, 'clash-verge-service-ipc')
   const tempArchive = path.join(tempDir, archiveFile)
 
@@ -638,7 +546,13 @@ async function resolveServiceBundle() {
   await fsp.mkdir(SERVICE_DIR, { recursive: true })
 
   try {
-    await downloadFile(downloadURL, tempArchive)
+    await downloadAndVerifyFile(
+      serviceAsset.url,
+      tempArchive,
+      serviceAsset.sha256,
+      fetchWithProxy,
+    )
+    log_success(`download finished: ${serviceAsset.url}`)
 
     if (platform === 'win32') {
       const zip = new AdmZip(tempArchive)
@@ -700,27 +614,32 @@ async function resolveCoreHashes() {
 const resolveMmdb = () =>
   resolveResource({
     file: 'Country.mmdb',
-    downloadURL: `https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb`,
+    downloadURL: MANIFEST.resources['Country.mmdb'].url,
+    sha256: MANIFEST.resources['Country.mmdb'].sha256,
   })
 const resolveASNMmdb = () =>
   resolveResource({
     file: 'ASN.mmdb',
-    downloadURL: `https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb`,
+    downloadURL: MANIFEST.resources['ASN.mmdb'].url,
+    sha256: MANIFEST.resources['ASN.mmdb'].sha256,
   })
 const resolveGeosite = () =>
   resolveResource({
     file: 'geosite.dat',
-    downloadURL: `https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat`,
+    downloadURL: MANIFEST.resources['geosite.dat'].url,
+    sha256: MANIFEST.resources['geosite.dat'].sha256,
   })
 const resolveGeoIP = () =>
   resolveResource({
     file: 'geoip.dat',
-    downloadURL: `https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat`,
+    downloadURL: MANIFEST.resources['geoip.dat'].url,
+    sha256: MANIFEST.resources['geoip.dat'].sha256,
   })
 const resolveEnableLoopback = () =>
   resolveResource({
     file: 'enableLoopback.exe',
-    downloadURL: `https://github.com/Kuingsmile/uwp-tool/releases/download/latest/enableLoopback.exe`,
+    downloadURL: MANIFEST.resources['enableLoopback.exe'].url,
+    sha256: MANIFEST.resources['enableLoopback.exe'].sha256,
   })
 
 const resolveSetDnsScript = () =>
@@ -737,15 +656,10 @@ const resolveUnSetDnsScript = () =>
 const tasks = [
   {
     name: 'verge-mihomo-alpha',
-    func: () =>
-      getLatestAlphaVersion().then(() => resolveSidecar(mihomoAlpha())),
+    func: () => resolveSidecar(mihomoAlpha()),
     retry: 5,
   },
-  {
-    name: 'verge-mihomo',
-    func: () => getLatestReleaseVersion().then(() => resolveSidecar(mihomo())),
-    retry: 5,
-  },
+  { name: 'verge-mihomo', func: () => resolveSidecar(mihomo()), retry: 5 },
   // After both sidecar tasks: it hashes what they downloaded.
   { name: 'core_hashes', func: resolveCoreHashes, retry: 1, winOnly: true },
   { name: 'plugin', func: resolvePlugin, retry: 5, winOnly: true },

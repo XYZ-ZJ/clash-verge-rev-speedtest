@@ -204,10 +204,29 @@ impl WebDavClient {
         Ok(())
     }
 
+    /// Builds the unique temporary download path `<storage_path>.tmp.<pid>.<suffix>`
+    /// in the same parent directory as the final storage path.
+    fn webdav_temp_download_path(storage_path: &std::path::Path) -> PathBuf {
+        let file_name = storage_path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| "backup".into());
+        storage_path.with_file_name(format!(
+            "{file_name}.tmp.{}.{suffix}",
+            std::process::id(),
+            suffix = nanoid::nanoid!(8)
+        ))
+    }
+
     pub async fn download(&self, filename: String, storage_path: PathBuf) -> Result<(), Error> {
         Self::validate_remote_filename(filename.as_str())?;
         let client = self.get_client().await?;
         let path = format!("{}/{}", dirs::BACKUP_DIR, filename);
+
+        // Download into a unique temporary file first; the final path is only
+        // replaced after the download is verified complete, so a failed or
+        // truncated download can never destroy a pre-existing backup.
+        let tmp_path = Self::webdav_temp_download_path(&storage_path);
 
         let fut = async {
             let mut response = client.get(path.as_str()).await?;
@@ -215,11 +234,12 @@ impl WebDavClient {
             if !status.is_success() {
                 anyhow::bail!("WebDAV download failed with status {status}");
             }
-            if response.content_length().is_some_and(|len| len > MAX_DOWNLOAD_BYTES) {
+            let expected_len = response.content_length();
+            if expected_len.is_some_and(|len| len > MAX_DOWNLOAD_BYTES) {
                 anyhow::bail!("WebDAV backup exceeds maximum allowed size ({MAX_DOWNLOAD_BYTES} bytes)");
             }
 
-            if let Some(parent) = storage_path.parent() {
+            if let Some(parent) = tmp_path.parent() {
                 fs::create_dir_all(parent).await?;
             }
             let std_file = {
@@ -230,18 +250,18 @@ impl WebDavClient {
                         .write(true)
                         .create_new(true)
                         .mode(0o600)
-                        .open(&storage_path)?
+                        .open(&tmp_path)?
                 }
                 #[cfg(windows)]
                 {
-                    crate::core::owner_identity::create_private_current_user_file(&storage_path)?
+                    crate::core::owner_identity::create_private_current_user_file(&tmp_path)?
                 }
                 #[cfg(not(any(unix, windows)))]
                 {
                     std::fs::OpenOptions::new()
                         .write(true)
                         .create_new(true)
-                        .open(&storage_path)?
+                        .open(&tmp_path)?
                 }
             };
             let mut file = fs::File::from_std(std_file);
@@ -256,6 +276,8 @@ impl WebDavClient {
                 file.write_all(&chunk).await?;
             }
             file.flush().await?;
+            // Verify completeness before replacing the existing backup file.
+            finalize_temp_download(&tmp_path, &storage_path, total, expected_len).await?;
             Ok::<(), Error>(())
         };
 
@@ -263,11 +285,13 @@ impl WebDavClient {
         match result {
             Ok(Ok(())) => Ok(()),
             Ok(Err(err)) => {
-                let _ = fs::remove_file(&storage_path).await;
+                // Remove ONLY the temporary file; never touch a pre-existing
+                // storage_path.
+                let _ = fs::remove_file(&tmp_path).await;
                 Err(err)
             }
             Err(elapsed) => {
-                let _ = fs::remove_file(&storage_path).await;
+                let _ = fs::remove_file(&tmp_path).await;
                 Err(elapsed.into())
             }
         }
@@ -314,6 +338,29 @@ impl WebDavClient {
     }
 }
 
+/// Verifies the downloaded byte count and atomically renames the temporary
+/// file onto the target. On any mismatch the temporary file is removed and the
+/// pre-existing target is left untouched.
+pub(crate) async fn finalize_temp_download(
+    tmp_path: &std::path::Path,
+    target_path: &std::path::Path,
+    bytes_written: u64,
+    expected_len: Option<u64>,
+) -> Result<(), Error> {
+    if bytes_written == 0 {
+        let _ = fs::remove_file(tmp_path).await;
+        anyhow::bail!("WebDAV download produced an empty file");
+    }
+    if let Some(expected) = expected_len
+        && bytes_written != expected
+    {
+        let _ = fs::remove_file(tmp_path).await;
+        anyhow::bail!("WebDAV download is incomplete: wrote {bytes_written} bytes, expected {expected} bytes");
+    }
+    fs::rename(tmp_path, target_path).await?;
+    Ok(())
+}
+
 fn build_webdav_redirect_policy(parsed_base_url: &tauri::Url) -> reqwest::redirect::Policy {
     let base_scheme = parsed_base_url.scheme().to_ascii_lowercase();
     let base_host = parsed_base_url.host_str().map(|h| h.to_ascii_lowercase());
@@ -346,7 +393,21 @@ async fn collect_dir_entries(dir: PathBuf, prefix: &str) -> Result<Vec<(std::str
     if let Ok(mut entries) = fs::read_dir(dir).await {
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
-            if path.is_file() {
+            // Use symlink_metadata so symlinks (which may point outside the
+            // app directory) are rejected instead of silently collected.
+            let Ok(meta) = fs::symlink_metadata(&path).await else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                logging!(
+                    warn,
+                    Type::Backup,
+                    "Skipping symlink entry in backup collection: {}",
+                    path.display()
+                );
+                continue;
+            }
+            if meta.is_file() {
                 let file_name_os = entry.file_name();
                 let file_name = file_name_os
                     .to_str()
@@ -454,4 +515,81 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
     .await??;
 
     Ok((zip_file_name, zip_path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        temp_dir().join(format!(
+            "clash-verge-backup-{tag}-{}-{}",
+            std::process::id(),
+            nanoid::nanoid!(8)
+        ))
+    }
+
+    #[tokio::test]
+    async fn finalize_temp_download_keeps_existing_target_on_incomplete_download() -> Result<(), Error> {
+        let dir = temp_test_dir("webdav-finalize");
+        fs::create_dir_all(&dir).await?;
+        let target = dir.join("backup.zip");
+        let original = b"pre-existing backup content";
+        fs::write(&target, original).await?;
+
+        // Truncated download: fewer bytes than the server announced.
+        let tmp = dir.join("backup.zip.tmp.1234.aaaa");
+        fs::write(&tmp, b"truncated").await?;
+        let result = finalize_temp_download(&tmp, &target, 9, Some(100)).await;
+        assert!(result.is_err(), "incomplete download must fail verification");
+        assert!(!tmp.exists(), "temporary file must be cleaned up on failure");
+        // The pre-existing target must survive the failed download untouched.
+        assert_eq!(fs::read(&target).await?, original);
+
+        // Empty download must also fail without touching the target.
+        let tmp = dir.join("backup.zip.tmp.1234.bbbb");
+        fs::write(&tmp, b"").await?;
+        let result = finalize_temp_download(&tmp, &target, 0, None).await;
+        assert!(result.is_err(), "empty download must fail verification");
+        assert!(!tmp.exists(), "temporary file must be cleaned up on failure");
+        assert_eq!(fs::read(&target).await?, original);
+
+        // A complete download replaces the target atomically.
+        let tmp = dir.join("backup.zip.tmp.1234.cccc");
+        fs::write(&tmp, b"complete backup").await?;
+        finalize_temp_download(&tmp, &target, 16, Some(16)).await?;
+        assert!(!tmp.exists(), "temporary file must be renamed away");
+        assert_eq!(fs::read(&target).await?, b"complete backup");
+
+        fs::remove_dir_all(&dir).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn collect_dir_entries_skips_symlinks() -> Result<(), Error> {
+        let dir = temp_test_dir("collect");
+        fs::create_dir_all(&dir).await?;
+        fs::write(dir.join("real.yaml"), b"content").await?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("real.yaml"), dir.join("link.yaml"))?;
+
+        let entries = collect_dir_entries(dir.clone(), "profiles").await?;
+        assert_eq!(entries.len(), 1, "symlink entries must be skipped");
+        assert_eq!(entries[0].0, "profiles/real.yaml");
+
+        fs::remove_dir_all(&dir).await?;
+        Ok(())
+    }
+
+    #[test]
+    fn webdav_temp_download_path_is_unique_and_sibling_to_target() {
+        let target = PathBuf::from("/tmp/backups/backup.zip");
+        let tmp = WebDavClient::webdav_temp_download_path(&target);
+        assert_eq!(tmp.parent(), Some(std::path::Path::new("/tmp/backups")));
+        let name = tmp.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        assert!(name.starts_with(&format!("backup.zip.tmp.{}.", std::process::id())));
+        // Two calls must never collide.
+        let other = WebDavClient::webdav_temp_download_path(&target);
+        assert_ne!(tmp, other);
+    }
 }

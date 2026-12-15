@@ -152,48 +152,47 @@ pub fn parse_str<T: FromStr>(target: &str, key: &str) -> Option<T> {
     })
 }
 
-/// Masks query values and token-like path segments for logging.
+/// Masks a URL for logging: keeps only `scheme://host[:port]`, plus a `/...`
+/// marker when a path exists and `?***` when a query exists, so userinfo,
+/// path tokens, query values, and fragments never leak.
 pub fn mask_url(url: &str) -> String {
-    let (path_part, query_part) = match url.find('?') {
-        Some(pos) => (&url[..pos], Some(&url[pos + 1..])),
-        None => (url, None),
+    if let Ok(parsed) = reqwest::Url::parse(url) {
+        let mut masked = format!("{}://", parsed.scheme());
+        masked.push_str(parsed.host_str().unwrap_or_default());
+        if let Some(port) = parsed.port() {
+            masked.push(':');
+            masked.push_str(&port.to_string());
+        }
+        if !parsed.path().is_empty() && parsed.path() != "/" {
+            masked.push_str("/...");
+        }
+        if parsed.query().is_some() {
+            masked.push_str("?***");
+        }
+        return masked;
+    }
+
+    // Fallback for raw strings without a parseable scheme: keep the authority
+    // only, then mask path, query, and fragment.
+    let (authority_and_path, has_query) = match url.split_once('?') {
+        Some((head, _)) => (head, true),
+        None => (url, false),
     };
+    let authority_and_path = authority_and_path.split('#').next().unwrap_or_default();
+    let authority = match authority_and_path.split_once('/') {
+        Some((authority, _)) => authority,
+        None => authority_and_path,
+    };
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
 
-    let host_end = path_part
-        .find("://")
-        .and_then(|scheme_end| {
-            path_part[scheme_end + 3..]
-                .find('/')
-                .map(|slash| scheme_end + 3 + slash)
-        })
-        .unwrap_or(path_part.len());
-
-    let scheme_and_host = &path_part[..host_end];
-    let path = &path_part[host_end..]; // starts with '/' or empty
-
-    let mut result = scheme_and_host.to_owned();
-
-    if !path.is_empty() {
-        let masked: Vec<&str> = path
-            .split('/')
-            .map(|seg| if seg.len() > 16 { "***" } else { seg })
-            .collect();
-        result.push_str(&masked.join("/"));
+    let mut masked = authority.to_owned();
+    if authority_and_path.contains('/') {
+        masked.push_str("/...");
     }
-
-    if let Some(query) = query_part {
-        result.push('?');
-        let masked_query: Vec<String> = query
-            .split('&')
-            .map(|param| match param.find('=') {
-                Some(eq) => format!("{}=***", &param[..eq]),
-                None => param.to_owned(),
-            })
-            .collect();
-        result.push_str(&masked_query.join("&"));
+    if has_query {
+        masked.push_str("?***");
     }
-
-    result
+    masked
 }
 
 /// Masks every HTTP(S) URL embedded in a log string while preserving surrounding text.
@@ -243,7 +242,30 @@ pub fn open_file(path: PathBuf) -> Result<()> {
     if path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
         matches!(
             ext.to_ascii_lowercase().as_str(),
-            "js" | "jse" | "vbs" | "vbe" | "bat" | "cmd" | "ps1" | "exe" | "msi" | "sh"
+            "js" | "jse"
+                | "vbs"
+                | "vbe"
+                | "vb"
+                | "bat"
+                | "cmd"
+                | "ps1"
+                | "psd1"
+                | "psm1"
+                | "exe"
+                | "msi"
+                | "msp"
+                | "sh"
+                | "lnk"
+                | "url"
+                | "hta"
+                | "scr"
+                | "jar"
+                | "reg"
+                | "com"
+                | "pif"
+                | "msc"
+                | "wsf"
+                | "wsh"
         )
     }) {
         anyhow::bail!(
@@ -329,4 +351,47 @@ pub fn snapshot_path(original_path: &Path) -> Result<PathBuf> {
     })?;
 
     Ok(temp_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mask_url_hides_userinfo_path_query_and_fragment() {
+        let masked = mask_url("https://user:password@api.example.com:8443/v1/token/abc?token=secret#frag");
+        assert_eq!(masked, "https://api.example.com:8443/...?***");
+        assert!(!masked.contains("user"));
+        assert!(!masked.contains("password"));
+        assert!(!masked.contains("secret"));
+        assert!(!masked.contains("frag"));
+    }
+
+    #[test]
+    fn mask_url_masks_short_path_tokens() {
+        // Even short, token-like path segments must not survive redaction.
+        assert_eq!(mask_url("https://example.com/abc"), "https://example.com/...");
+    }
+
+    #[test]
+    fn mask_url_keeps_root_path_clean() {
+        assert_eq!(mask_url("https://example.com"), "https://example.com");
+        assert_eq!(mask_url("http://example.com/"), "http://example.com");
+    }
+
+    #[test]
+    fn mask_url_handles_schemeless_fallback() {
+        let masked = mask_url("example.com/path?token=xyz#frag");
+        assert_eq!(masked, "example.com/...?***");
+        assert!(!masked.contains("token"));
+        assert!(!masked.contains("xyz"));
+    }
+
+    #[test]
+    fn open_file_rejects_dangerous_extensions() {
+        for ext in ["lnk", "url", "hta", "scr", "jar", "reg", "JS", "psm1", "wsf"] {
+            let result = open_file(PathBuf::from(format!("payload.{ext}")));
+            assert!(result.is_err(), "extension {ext} must be rejected");
+        }
+    }
 }

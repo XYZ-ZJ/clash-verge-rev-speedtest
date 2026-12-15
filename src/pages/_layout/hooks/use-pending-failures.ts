@@ -1,7 +1,14 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { ask } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { useVisibility } from '@/hooks/use-visibility'
+import {
+  openAppDir,
+  restoreDefaultCorruptConfigs,
+  takeCorruptConfigNotices,
+} from '@/services/cmds'
 import type { PendingFailure } from '@/services/cmds'
 import { showNotice, syncSidecarFailure } from '@/services/notice-service'
 import {
@@ -62,6 +69,37 @@ export const usePendingFailures = () => {
       active = false
     }
   }, [failures, pageVisible])
+}
+
+/** Prompt once on startup when corrupt config files were backed up. */
+export const useCorruptConfigRecovery = () => {
+  const { t } = useTranslation()
+  const promptedRef = useRef(false)
+
+  useEffect(() => {
+    if (promptedRef.current) return
+    promptedRef.current = true
+    void (async () => {
+      try {
+        const notices = await takeCorruptConfigNotices()
+        if (notices.length === 0) return
+        const files = notices.map((notice) => notice.file).join('\n')
+        const restore = await ask(t('shared.corruptConfig.prompt', { files }), {
+          title: t('shared.corruptConfig.title'),
+          kind: 'warning',
+          okLabel: t('shared.corruptConfig.restoreDefault'),
+          cancelLabel: t('shared.corruptConfig.openBackup'),
+        })
+        if (restore) {
+          await restoreDefaultCorruptConfigs()
+        } else {
+          await openAppDir()
+        }
+      } catch (error) {
+        console.warn('[corrupt-config] recovery prompt failed:', error)
+      }
+    })()
+  }, [t])
 }
 
 /** Return the oldest undismissed failure owned by the dialog. */

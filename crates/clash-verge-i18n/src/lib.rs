@@ -112,3 +112,61 @@ macro_rules! t {
         }
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Mutex, MutexGuard};
+
+    use super::*;
+
+    /// Serializes tests that mutate the global rust-i18n locale.
+    static LOCALE_LOCK: Mutex<()> = Mutex::new(());
+
+    fn lock_locale() -> MutexGuard<'static, ()> {
+        // The mutex is only ever poisoned by another test panicking while
+        // holding it; the lock itself remains usable for assertions.
+        LOCALE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    #[test]
+    fn unknown_and_empty_languages_fall_back_to_chinese() {
+        let _guard = lock_locale();
+
+        // Unmapped locales must not resolve to a supported locale directly.
+        assert!(resolve_supported_language("klingon").is_none());
+        assert!(resolve_supported_language("").is_none());
+
+        // set_locale with an unknown or empty language lands on the default.
+        set_locale("klingon");
+        assert_eq!(&*rust_i18n::locale(), "zh");
+        set_locale("");
+        assert_eq!(&*rust_i18n::locale(), "zh");
+    }
+
+    #[test]
+    fn chinese_fallback_resolves_chinese_text() {
+        let _guard = lock_locale();
+
+        // With the fallback active, translations resolve to Simplified Chinese strings.
+        set_locale("unknown-locale");
+        assert_eq!(crate::t!("tray.exit"), "退出");
+        assert_eq!(crate::t!("launchGuard.cancel"), "取消");
+        assert_eq!(crate::t!("notifications.dashboardToggled.title"), "仪表板");
+    }
+
+    #[test]
+    fn supported_locales_still_resolve() {
+        let _guard = lock_locale();
+
+        // Explicit supported locales keep working, including aliases.
+        set_locale("zh");
+        assert_eq!(&*rust_i18n::locale(), "zh");
+        assert_eq!(crate::t!("tray.exit"), "退出");
+
+        set_locale("ja-JP");
+        assert_eq!(&*rust_i18n::locale(), "jp");
+
+        set_locale("zh-TW");
+        assert_eq!(&*rust_i18n::locale(), "zhtw");
+    }
+}

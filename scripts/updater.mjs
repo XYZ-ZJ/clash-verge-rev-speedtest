@@ -1,5 +1,6 @@
 import { context, getOctokit } from '@actions/github'
 
+import { fetchSignature, upsertReleaseAsset } from './lib/updater-helpers.mjs'
 import { resolveUpdateLog, resolveUpdateLogDefault } from './updatelog.mjs'
 
 const UPDATE_TAG_NAME = 'updater'
@@ -126,7 +127,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['windows-x86_64-nsis'].url = browser_download_url
       }
       if (name.endsWith('x64-setup.exe.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['windows-x86_64'].signature = sig
         updateData.platforms['windows-x86_64-nsis'].signature = sig
       }
@@ -136,7 +137,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['windows-i686-nsis'].url = browser_download_url
       }
       if (name.endsWith('x86-setup.exe.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['windows-x86'].signature = sig
         updateData.platforms['windows-x86-nsis'].signature = sig
         updateData.platforms['windows-i686-nsis'].signature = sig
@@ -146,7 +147,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['windows-aarch64-nsis'].url = browser_download_url
       }
       if (name.endsWith('arm64-setup.exe.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['windows-aarch64'].signature = sig
         updateData.platforms['windows-aarch64-nsis'].signature = sig
       }
@@ -156,7 +157,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['darwin-x86_64-app'].url = browser_download_url
       }
       if (name.endsWith('.app.tar.gz.sig') && !name.includes('aarch')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['darwin-x86_64'].signature = sig
         updateData.platforms['darwin-x86_64-app'].signature = sig
       }
@@ -165,7 +166,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['darwin-aarch64-app'].url = browser_download_url
       }
       if (name.endsWith('aarch64.app.tar.gz.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['darwin-aarch64'].signature = sig
         updateData.platforms['darwin-aarch64-app'].signature = sig
       }
@@ -177,7 +178,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['linux-i686-deb'].url = browser_download_url
       }
       if (name.endsWith('i386.deb.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['linux-x86'].signature = sig
         updateData.platforms['linux-x86-deb'].signature = sig
         updateData.platforms['linux-i686'].signature = sig
@@ -188,7 +189,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['linux-i686-rpm'].url = browser_download_url
       }
       if (name.endsWith('i386.rpm.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['linux-x86-rpm'].signature = sig
         updateData.platforms['linux-i686-rpm'].signature = sig
       }
@@ -198,7 +199,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['linux-x86_64-deb'].url = browser_download_url
       }
       if (name.endsWith('amd64.deb.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['linux-x86_64'].signature = sig
         updateData.platforms['linux-x86_64-deb'].signature = sig
       }
@@ -206,7 +207,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['linux-x86_64-rpm'].url = browser_download_url
       }
       if (name.endsWith('x86_64.rpm.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['linux-x86_64-rpm'].signature = sig
       }
 
@@ -215,7 +216,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['linux-aarch64-deb'].url = browser_download_url
       }
       if (name.endsWith('arm64.deb.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['linux-aarch64'].signature = sig
         updateData.platforms['linux-aarch64-deb'].signature = sig
       }
@@ -223,7 +224,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['linux-aarch64-rpm'].url = browser_download_url
       }
       if (name.endsWith('aarch64.rpm.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['linux-aarch64-rpm'].signature = sig
       }
 
@@ -232,7 +233,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['linux-armv7-deb'].url = browser_download_url
       }
       if (name.endsWith('armhf.deb.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['linux-armv7'].signature = sig
         updateData.platforms['linux-armv7-deb'].signature = sig
       }
@@ -240,7 +241,7 @@ async function processRelease(github, options, tag, isAlpha) {
         updateData.platforms['linux-armv7-rpm'].url = browser_download_url
       }
       if (name.endsWith('armhfp.rpm.sig')) {
-        const sig = await getSignature(browser_download_url)
+        const sig = await fetchSignature(browser_download_url)
         updateData.platforms['linux-armv7-rpm'].signature = sig
       }
     })
@@ -319,34 +320,21 @@ async function processRelease(github, options, tag, isAlpha) {
       const jsonFile = isAlpha ? ALPHA_UPDATE_JSON_FILE : UPDATE_JSON_FILE
       const proxyFile = isAlpha ? ALPHA_UPDATE_JSON_PROXY : UPDATE_JSON_PROXY
 
-      for (const asset of updateRelease.assets) {
-        if (asset.name === jsonFile) {
-          await github.rest.repos.deleteReleaseAsset({
-            ...options,
-            asset_id: asset.id,
-          })
-        }
-
-        if (asset.name === proxyFile) {
-          await github.rest.repos
-            .deleteReleaseAsset({ ...options, asset_id: asset.id })
-            .catch(console.error) // do not break the pipeline
-        }
-      }
-
-      await github.rest.repos.uploadReleaseAsset({
+      await upsertReleaseAsset({
+        github,
         ...options,
-        release_id: updateRelease.id,
-        name: jsonFile,
+        releaseId: updateRelease.id,
+        assetName: jsonFile,
         data: JSON.stringify(updateData, null, 2),
       })
 
-      await github.rest.repos.uploadReleaseAsset({
+      await upsertReleaseAsset({
+        github,
         ...options,
-        release_id: updateRelease.id,
-        name: proxyFile,
+        releaseId: updateRelease.id,
+        assetName: proxyFile,
         data: JSON.stringify(updateDataNew, null, 2),
-      })
+      }).catch(console.error) // do not break the pipeline
 
       console.log(
         `Successfully uploaded ${isAlpha ? 'alpha' : 'stable'} update files to ${releaseTag}`,
@@ -366,18 +354,6 @@ async function processRelease(github, options, tag, isAlpha) {
       process.exitCode = 1
     }
   }
-}
-
-async function getSignature(url) {
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: { 'Content-Type': 'application/octet-stream' },
-  })
-  if (!response.ok) {
-    throw new Error(`Failed to fetch signature ${url}: ${response.status}`)
-  }
-
-  return response.text()
 }
 
 resolveUpdater().catch((error) => {

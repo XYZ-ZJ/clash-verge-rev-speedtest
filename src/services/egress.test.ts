@@ -1,28 +1,78 @@
-import { fetch } from '@tauri-apps/plugin-http'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
-  extractCandidateIp,
-  fetchIpPurityScores,
-  getUtcOffsetHours,
-} from './egress'
+  getIpRiskKeyStatus,
+  probeEgressEndpoints,
+  queryIpRisk,
+} from '@/services/cmds'
 
-vi.mock('@tauri-apps/plugin-http', () => ({
-  fetch: vi.fn(),
+import {
+  extractCandidateIp,
+  getUtcOffsetHours,
+  queryIpRiskReport,
+  runFullEgressDetection,
+} from './egress'
+import { acknowledgeIpPrivacy, resetIpRiskState } from './ip-risk'
+
+vi.mock('i18next', () => ({
+  default: {
+    // Minimal t() stub: derives a readable label from the key's last segment
+    // (capitalized), applies {{var}} interpolation when placeholders exist,
+    // otherwise appends serialized opts so values stay visible.
+    t: (key: string, opts?: Record<string, unknown>) => {
+      const label = key
+        .split('.')
+        .pop()!
+        .replace(/^./, (c) => c.toUpperCase())
+      if (!opts) return label
+      const interpolated = Object.entries(opts).reduce(
+        (acc, [k, v]) => acc.replaceAll(`{{${k}}}`, String(v)),
+        label,
+      )
+      return interpolated === label
+        ? `${label} ${Object.entries(opts)
+            .map(([k, v]) => `${k}=${v}`)
+            .join(' ')}`
+        : interpolated
+    },
+  },
 }))
 
-const mockFetch = vi.mocked(fetch)
+vi.mock('@/services/cmds', () => ({
+  probeEgressEndpoints: vi.fn(),
+  getIpRiskKeyStatus: vi.fn(),
+  queryIpRisk: vi.fn(),
+}))
 
-const mockResponse = (body: string, ok = true) =>
-  ({
-    ok,
-    text: async () => body,
-  }) as unknown as Awaited<ReturnType<typeof fetch>>
+const endpoint = (
+  ip: string,
+  version: 'v4' | 'v6',
+  extra: Partial<{
+    country_code: string | null
+    city: string | null
+    timezone: string | null
+    country: string | null
+    isp: string | null
+    asn: string | null
+  }> = {},
+) => ({
+  ip,
+  version,
+  country_code: null,
+  city: null,
+  timezone: null,
+  country: null,
+  isp: null,
+  asn: null,
+  source_url: 'https://example.com',
+  ...extra,
+})
 
 describe('egress helpers', () => {
   beforeEach(() => {
-    mockFetch.mockReset()
+    resetIpRiskState()
   })
+
   test('extracts srflx IPv4 and IPv6 addresses without false positives', () => {
     expect(
       extractCandidateIp(
@@ -56,73 +106,109 @@ describe('egress helpers', () => {
     expect(getUtcOffsetHours('Invalid/Timezone_Name')).toBeNull()
   })
 
-  test('fetchIpPurityScores converts risk scores and avoids query bust on Scamalytics', async () => {
-    mockFetch.mockImplementation(async (input) => {
-      const url = String(input)
-      if (url.startsWith('https://scamalytics.com/ip/')) {
-        expect(url).not.toContain('_t=')
-        return mockResponse('{"score": 7}')
-      }
-      if (url.startsWith('https://api.ipquery.io/')) {
-        return mockResponse(JSON.stringify({ risk: { risk_score: 18 } }))
-      }
-      if (url.startsWith('https://proxycheck.io/v2/')) {
-        return mockResponse(
-          JSON.stringify({ status: 'ok', '1.2.3.4': { risk: 25 } }),
-        )
-      }
-      return mockResponse('', false)
+  test('runFullEgressDetection maps backend probes into fixed exit slots', async () => {
+    vi.mocked(probeEgressEndpoints).mockResolvedValue({
+      direct_v4: endpoint('203.0.113.10', 'v4', {
+        country_code: 'CN',
+        country: 'China',
+        timezone: 'Asia/Shanghai',
+      }),
+      direct_v6: endpoint('2001:db8::1', 'v6'),
+      proxy_v4: endpoint('198.51.100.7', 'v4', {
+        country_code: 'SG',
+        country: 'Singapore',
+        timezone: 'Asia/Singapore',
+      }),
+      proxy_v6: null,
+      clash_mode: 'Rule',
+      mixed_port: 7897,
+      timestamp_ms: Date.now(),
     })
 
-    const res = await fetchIpPurityScores('1.2.3.4')
-    expect(res).toEqual([
-      { id: 'scamalytics', label: 'Scamalytics', riskScore: 7, score: 93 },
-      { id: 'ipquery', label: 'ipquery', riskScore: 18, score: 82 },
-      { id: 'proxycheck', label: 'proxycheck.io', riskScore: 25, score: 75 },
+    const report = await runFullEgressDetection()
+
+    // Fixed slots: D1 direct v4, D2 direct v6, P1 proxy v4; P2 absent.
+    expect(report.exits.map((e) => [e.id, e.isProxy, e.type])).toEqual([
+      ['D1', false, 'IPv4'],
+      ['D2', false, 'IPv6'],
+      ['P1', true, 'IPv4'],
     ])
+    expect(report.isSplit).toBe(true)
+
+    // The routing finding is refined by the backend clash mode.
+    const split = report.findings.find((f) => f.key === 'split')
+    expect(split?.state).toBe('ok')
+    expect(split?.text).toContain('Rule')
+
+    // WebRTC is unavailable in the Node test environment: tri-state unknown.
+    const webrtc = report.findings.find((f) => f.key === 'webrtc')
+    expect(webrtc?.state).toBe('unknown')
+
+    // The backend probe must be forced to refresh.
+    expect(probeEgressEndpoints).toHaveBeenCalledWith(true)
   })
 
-  test('fetchIpPurityScores calibrates ipapi floor and falls back on IPv6 proxycheck keys', async () => {
-    mockFetch.mockImplementation(async (input) => {
-      const url = String(input)
-      if (url.startsWith('https://scamalytics.com/ip/')) {
-        return mockResponse('', false)
-      }
-      if (url.startsWith('https://api.ipquery.io/')) {
-        return mockResponse(JSON.stringify({ risk: { risk_score: 60 } }))
-      }
-      if (url.startsWith('https://proxycheck.io/v2/')) {
-        return mockResponse(
-          JSON.stringify({
-            status: 'ok',
-            '2001:db8::1': { risk: 72 },
-          }),
-        )
-      }
-      if (url.startsWith('https://ipinfo.check.place/')) {
-        return mockResponse(
-          JSON.stringify({
-            ip: '2001:0db8::1',
-            is_proxy: true,
-            is_datacenter: true,
-            company: { abuser_score: '0.01 (Low)' },
-          }),
-        )
-      }
-      return mockResponse('', false)
+  test('runFullEgressDetection de-escalates to unknown when all probes fail', async () => {
+    vi.mocked(probeEgressEndpoints).mockResolvedValue({
+      direct_v4: null,
+      direct_v6: null,
+      proxy_v4: null,
+      proxy_v6: null,
+      clash_mode: null,
+      mixed_port: 0,
+      timestamp_ms: 0,
     })
 
-    const res = await fetchIpPurityScores('2001:0db8::1')
-    expect(res).toEqual([
-      { id: 'ipquery', label: 'ipquery', riskScore: 60, score: 40 },
-      { id: 'proxycheck', label: 'proxycheck.io', riskScore: 72, score: 28 },
-      { id: 'ipapi', label: 'ipapi', riskScore: 40, score: 60 },
-    ])
+    const report = await runFullEgressDetection()
+
+    // No exits can be inferred from failed probes.
+    expect(report.exits).toEqual([])
+    expect(report.isSplit).toBe(false)
+
+    // Every finding must be tri-state 'unknown' — never green 'ok' —
+    // since no probe produced evidence.
+    expect(report.findings.length).toBeGreaterThan(0)
+    for (const finding of report.findings) {
+      expect(finding.state).toBe('unknown')
+    }
   })
 
-  test('fetchIpPurityScores returns empty array when all sources fail', async () => {
-    mockFetch.mockResolvedValue(mockResponse('', false))
-    const res = await fetchIpPurityScores('8.8.8.8')
-    expect(res).toEqual([])
+  test('queryIpRiskReport respects the privacy gate and DB-IP gating', async () => {
+    // Privacy notice not acknowledged: no backend call at all.
+    expect(await queryIpRiskReport('1.2.3.4')).toBeNull()
+    expect(queryIpRisk).not.toHaveBeenCalled()
+
+    acknowledgeIpPrivacy()
+
+    vi.mocked(getIpRiskKeyStatus).mockResolvedValue([
+      { source: 'dbip', configured: true, masked: 'abcd****7890' },
+    ])
+    vi.mocked(queryIpRisk).mockResolvedValue({
+      ip: '1.2.3.4',
+      sources: [],
+      headline_level: 'low',
+      high_disagreement: false,
+      returned_count: 0,
+      enabled_count: 5,
+      from_cache: false,
+      aggregator_unreachable: false,
+      fetched_at_ms: 0,
+    })
+
+    const report = await queryIpRiskReport('1.2.3.4')
+    expect(report).not.toBeNull()
+    // DB-IP joins the lineup because a BYOK key is configured.
+    expect(queryIpRisk).toHaveBeenCalledWith(
+      '1.2.3.4',
+      ['ip2location', 'scamalytics', 'ipapi', 'abuseipdb', 'dbip'],
+      false,
+    )
+  })
+
+  test('queryIpRiskReport returns null when the backend query fails', async () => {
+    acknowledgeIpPrivacy()
+    vi.mocked(getIpRiskKeyStatus).mockRejectedValue(new Error('offline'))
+    vi.mocked(queryIpRisk).mockRejectedValue(new Error('offline'))
+    expect(await queryIpRiskReport('9.9.9.9')).toBeNull()
   })
 })

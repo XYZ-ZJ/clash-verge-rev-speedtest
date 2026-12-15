@@ -15,6 +15,7 @@ import {
   IconButton,
 } from '@mui/material'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { ask } from '@tauri-apps/plugin-dialog'
 import { useLockFn } from 'ahooks'
 import {
   type ReactNode,
@@ -76,6 +77,7 @@ export const EditorViewer = ({
   const themeMode = useThemeMode()
   const [isMaximized, setIsMaximized] = useState(false)
   const editorRef = useRef<MonacoEditorInstance | null>(null)
+  const mountedRef = useRef(true)
 
   const resolvedTitle = title ?? t('profiles.components.menu.editFile')
   const editorOptions = useMemo(
@@ -112,14 +114,24 @@ export const EditorViewer = ({
   const syncEditorValue = useCallback(() => {
     const model = editorRef.current?.getModel()
     if (model && model.getValue() !== value) {
-      model.setValue(value)
+      // pushEditOperations preserves the Monaco undo history, unlike setValue
+      // which destroys it.
+      model.pushEditOperations(
+        [],
+        [{ range: model.getFullModelRange(), text: value }],
+        () => null,
+      )
     }
   }, [value])
 
   const syncMaximizedState = useCallback(async () => {
     try {
-      setIsMaximized(await appWindow.isMaximized())
+      const maximized = await appWindow.isMaximized()
+      // Guard against stale state when the viewer closed mid-flight.
+      if (!mountedRef.current) return
+      setIsMaximized(maximized)
     } catch {
+      if (!mountedRef.current) return
       setIsMaximized(false)
     }
   }, [])
@@ -135,13 +147,26 @@ export const EditorViewer = ({
     }
   })
 
-  const handleClose = () => {
+  const handleClose = useLockFn(async () => {
+    // Confirm before discarding unsaved edits in editable mode.
+    if (dirty === true && !readOnly) {
+      try {
+        const confirmed = await ask(t('profiles.modals.editor.confirmClose'), {
+          title: t('profiles.modals.editor.title'),
+          kind: 'warning',
+        })
+        if (!confirmed) return
+      } catch (error) {
+        showNotice.error(error)
+        return
+      }
+    }
     try {
       onClose()
     } catch (error) {
       showNotice.error(error)
     }
-  }
+  })
 
   const handlePaste = useLockFn(async () => {
     try {
@@ -223,7 +248,9 @@ export const EditorViewer = ({
   }, [open, syncMaximizedState])
 
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       editorRef.current?.dispose()
       editorRef.current = null
     }

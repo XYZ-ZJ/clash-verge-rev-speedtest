@@ -279,24 +279,42 @@ fn stage_backup_archive(
 
     let staging_dir = home_dir.join(format!(".restore-staging-{}", nanoid::nanoid!(8)));
     std::fs::create_dir_all(&staging_dir)?;
-    let cleanup_on_err = scopeguard::guard(staging_dir, |dir| {
+    let cleanup_on_err = scopeguard::guard(staging_dir.clone(), |dir| {
         let _ = std::fs::remove_dir_all(dir);
     });
 
     let mut total_bytes: u64 = 0;
     let mut files_to_apply: Vec<(PathBuf, PathBuf)> = Vec::new();
 
+    let canonical_staging = std::fs::canonicalize(&staging_dir)?;
     for i in 0..zip.len() {
         let entry = zip.by_index(i)?;
-        if entry.unix_mode().is_some_and(|mode| (mode & 0o170000) == 0o120000) {
+        // Reject symlink entries via both the dedicated symlink flag and the
+        // raw unix mode file-type bits, since writers may set only one of them.
+        if entry.is_symlink() || entry.unix_mode().is_some_and(|mode| (mode & 0o170000) == 0o120000) {
             return Err(anyhow!("backup archive contains disallowed symlink entry"));
         }
+
+        // Check the raw zip entry name before converting it to a path, since
+        // path formatting is platform-dependent (e.g. `\` on Windows).
+        let raw_name = entry.name()?;
 
         let rel_path = entry
             .enclosed_name()
             .ok_or_else(|| anyhow!("backup archive contains unsafe path"))?
             .to_path_buf();
         let is_dir = entry.is_dir();
+
+        // Reject traversal segments, backslashes, and drive-prefixed names
+        // explicitly, on top of the whitelist check below.
+        if rel_path
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            || raw_name.contains('\\')
+            || raw_name.contains(':')
+        {
+            return Err(anyhow!("backup archive contains unsafe path: {}", rel_path.display()));
+        }
 
         if !is_allowed_backup_rel_path(&rel_path, is_dir) {
             return Err(anyhow!(
@@ -311,6 +329,14 @@ fn stage_backup_archive(
         let staged_file = cleanup_on_err.join(&rel_path);
         if let Some(parent) = staged_file.parent() {
             std::fs::create_dir_all(parent)?;
+            // The staged parent must stay inside the staging directory.
+            let canonical_parent = std::fs::canonicalize(parent)?;
+            if !canonical_parent.starts_with(&canonical_staging) {
+                return Err(anyhow!(
+                    "staged path escapes the staging directory: {}",
+                    staged_file.display()
+                ));
+            }
         }
 
         let remaining = MAX_BACKUP_TOTAL_BYTES.saturating_sub(total_bytes);
@@ -378,10 +404,46 @@ impl Drop for BackupRestoreRollback {
     }
 }
 
+/// Rejects a restore target whose path (or any ancestor up to `home_dir`) is a
+/// symlink, and verifies the target parent stays inside `home_dir`.
+fn validate_restore_target(target: &std::path::Path, home_dir: &std::path::Path) -> Result<()> {
+    let canonical_home = std::fs::canonicalize(home_dir)?;
+    let mut current = target.to_path_buf();
+    loop {
+        // Inspect with symlink_metadata so a symlinked ancestor cannot redirect
+        // the restore outside the home directory.
+        if let Ok(meta) = std::fs::symlink_metadata(&current)
+            && meta.file_type().is_symlink()
+        {
+            return Err(anyhow!("restore target path contains a symlink: {}", current.display()));
+        }
+        if !current.pop() {
+            break;
+        }
+        if current == home_dir {
+            break;
+        }
+    }
+    if let Some(parent) = target.parent() {
+        let canonical_parent = std::fs::canonicalize(parent)?;
+        if !canonical_parent.starts_with(&canonical_home) {
+            return Err(anyhow!(
+                "restore target escapes the home directory: {}",
+                target.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn apply_staged_backup(
     home_dir: &std::path::Path,
     files_to_apply: &[(PathBuf, PathBuf)],
 ) -> Result<BackupRestoreRollback> {
+    // Guard every target before creating directories or copying anything.
+    for (_, target) in files_to_apply {
+        validate_restore_target(target, home_dir)?;
+    }
     let rollback = BackupRestoreRollback::capture(home_dir, files_to_apply)?;
     for (staged, target) in files_to_apply {
         if let Some(parent) = target.parent()
@@ -446,7 +508,7 @@ async fn restore_backup_archive(path: PathBuf) -> Result<()> {
     Ok(())
 }
 
-async fn reload_configs_from_disk() {
+pub(crate) async fn reload_configs_from_disk() {
     let _config_write = Config::lock_config_write().await;
     let clash_draft = Config::clash().await;
     let profiles_draft = Config::profiles().await;
@@ -692,6 +754,7 @@ pub async fn export_local_backup(filename: String, destination: String) -> Resul
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use std::path::Path;
 
     use super::{
@@ -713,6 +776,72 @@ mod tests {
             webdav_restore_temp_path().ok().as_deref().and_then(Path::parent),
             super::app_home_dir().ok().as_deref()
         );
+    }
+
+    #[test]
+    fn stage_backup_archive_rejects_traversal_and_symlink_entries() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(format!(
+            "clash-verge-stage-test-{}-{}",
+            std::process::id(),
+            nanoid::nanoid!(8)
+        ));
+        std::fs::create_dir_all(&dir)?;
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home)?;
+        let options = zip::write::SimpleFileOptions::default();
+
+        // A `../` traversal entry must be rejected.
+        let zip_path = dir.join("traversal.zip");
+        let file = std::fs::File::create(&zip_path)?;
+        let mut zip = zip::ZipWriter::new(file);
+        zip.start_file("../evil.yaml", options)?;
+        zip.write_all(b"evil")?;
+        zip.finish()?;
+        assert!(
+            super::stage_backup_archive(&zip_path, &home).is_err(),
+            "traversal entries must be rejected"
+        );
+
+        // A symlink entry (unix mode 0o120644) must be rejected. Use
+        // `unix_mode` so the 0o120000 symlink file-type bits are preserved;
+        // `unix_permissions` only carries the permission bits.
+        let zip_path = dir.join("symlink.zip");
+        let file = std::fs::File::create(&zip_path)?;
+        let mut zip = zip::ZipWriter::new(file);
+        zip.add_symlink("profiles/evil.yaml", "target", options)?;
+        zip.finish()?;
+        assert!(
+            super::stage_backup_archive(&zip_path, &home).is_err(),
+            "symlink entries must be rejected"
+        );
+
+        // A raw backslash entry name must be rejected on every platform.
+        let zip_path = dir.join("backslash.zip");
+        let file = std::fs::File::create(&zip_path)?;
+        let mut zip = zip::ZipWriter::new(file);
+        zip.start_file("profiles\\evil.yaml", options)?;
+        zip.write_all(b"evil")?;
+        zip.finish()?;
+        assert!(
+            super::stage_backup_archive(&zip_path, &home).is_err(),
+            "raw backslash entries must be rejected"
+        );
+
+        // A valid archive stages successfully inside the home directory.
+        let zip_path = dir.join("valid.zip");
+        let file = std::fs::File::create(&zip_path)?;
+        let mut zip = zip::ZipWriter::new(file);
+        zip.add_directory("profiles/", options)?;
+        zip.start_file("profiles/a.yaml", options)?;
+        zip.write_all(b"a: 1")?;
+        zip.start_file("verge.yaml", options)?;
+        zip.write_all(b"clash_core: verge-mihomo")?;
+        zip.finish()?;
+        let (staging_dir, files) = super::stage_backup_archive(&zip_path, &home)?;
+        assert_eq!(files.len(), 2);
+        assert!(staging_dir.starts_with(&home));
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 
     #[test]

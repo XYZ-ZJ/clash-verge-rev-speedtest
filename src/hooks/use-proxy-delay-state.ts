@@ -44,14 +44,20 @@ export function useProxyDelayState(
   const isPreset = unresolved || PRESET_PROXY_NAMES.includes(name)
   const [delayState, setDelayState] = useReducer(identity, INITIAL_DELAY)
   const { verge } = useVerge()
-  const timeout = verge?.default_latency_timeout || 10000
+  // Clamp to [500, 30000] ms; null or non-positive values fall back to 10000.
+  const rawTimeout = verge?.default_latency_timeout
+  const timeout =
+    typeof rawTimeout === 'number' &&
+    Number.isFinite(rawTimeout) &&
+    rawTimeout > 0
+      ? Math.min(30000, Math.max(500, Math.round(rawTimeout)))
+      : 10000
 
   useEffect(() => {
     if (isPreset) return
-    delayManager.setListener(name, groupName, setDelayState)
-    return () => {
-      delayManager.removeListener(name, groupName)
-    }
+    // setListener returns a cleanup that removes only this callback, so other
+    // views subscribed to the same (name, group) stay alive.
+    return delayManager.setListener(name, groupName, setDelayState)
   }, [name, groupName, isPreset])
 
   const updateDelay = useCallback(() => {

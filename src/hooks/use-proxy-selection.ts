@@ -34,7 +34,7 @@ const cleanupConnections = async (previousProxy: string) => {
 
 interface ProxySelectionOptions {
   onSuccess?: () => void
-  onError?: (error: any) => void
+  onError?: (error: unknown) => void
 }
 
 interface ProxyChangeRequest {

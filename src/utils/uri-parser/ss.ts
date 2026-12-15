@@ -140,7 +140,7 @@ export function URI_SS(line: string): IProxyShadowsocksConfig {
   if (pluginParam) {
     const pluginParts = splitSip002PluginParts(pluginParam)
     const pluginName = pluginParts[0]?.trim()
-    const pluginOptions: Record<string, any> = { plugin: pluginName }
+    const pluginOptions: Record<string, unknown> = { plugin: pluginName }
     for (const raw of pluginParts.slice(1)) {
       if (!raw) continue
       const [key, val] = splitOnce(raw, '=')

@@ -43,7 +43,7 @@ pub fn definitions() -> Vec<Value> {
                     "proxy_name": { "type": "string" },
                     "group_name": { "type": "string" },
                     "url": { "type": "string" },
-                    "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 30000 }
+                    "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 10000 }
                 }
             }
         }),
@@ -175,7 +175,14 @@ pub async fn test_delay(args: Value) -> Result<Value, String> {
         .get("url")
         .and_then(|v| v.as_str())
         .unwrap_or("https://www.gstatic.com/generate_204");
-    let timeout = args.get("timeout_ms").and_then(|v| v.as_u64()).unwrap_or(5000) as u32;
+    // Clamp the delay budget and convert without truncation.
+    let timeout = u32::try_from(
+        args.get("timeout_ms")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(5000)
+            .clamp(100, 10_000),
+    )
+    .map_err(|_| "timeout_ms out of supported range (100..=10000)".to_owned())?;
     let mihomo = handle::Handle::mihomo();
 
     if let Some(proxy_name) = args.get("proxy_name").and_then(|v| v.as_str()) {
@@ -200,8 +207,9 @@ pub async fn get_rules(args: Value) -> Result<Value, String> {
         .get("keyword")
         .and_then(|v| v.as_str())
         .map(str::to_ascii_lowercase);
-    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).min(200) as usize;
-    let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).clamp(1, 200) as usize;
+    // Cap the offset so absurd pagination values cannot exhaust memory.
+    let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0).min(100_000) as usize;
 
     let rules = handle::Handle::mihomo().get_rules().await.map_err(|e| e.to_string())?;
     let filtered: Vec<_> = rules
@@ -266,7 +274,7 @@ pub async fn get_connections(args: Value) -> Result<Value, String> {
         .map(str::to_ascii_lowercase);
     let network_filter = args.get("network").and_then(|v| v.as_str());
     let sort_by = args.get("sort_by").and_then(|v| v.as_str());
-    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).min(200) as usize;
+    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).clamp(1, 200) as usize;
 
     let conns = handle::Handle::mihomo()
         .get_connections()
@@ -337,7 +345,7 @@ pub async fn get_logs(args: Value) -> Result<Value, String> {
         .get("keyword")
         .and_then(|v| v.as_str())
         .map(str::to_ascii_lowercase);
-    let tail = args.get("tail").and_then(|v| v.as_u64()).unwrap_or(100).min(200) as usize;
+    let tail = args.get("tail").and_then(|v| v.as_u64()).unwrap_or(100).clamp(1, 200) as usize;
 
     let raw = CoreManager::global()
         .get_clash_logs()
@@ -385,7 +393,11 @@ pub async fn capture_logs(args: Value) -> Result<Value, String> {
         .get("keyword")
         .and_then(|v| v.as_str())
         .map(str::to_ascii_lowercase);
-    let max_lines = args.get("max_lines").and_then(|v| v.as_u64()).unwrap_or(200).min(500) as usize;
+    let max_lines = args
+        .get("max_lines")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(200)
+        .clamp(1, 500) as usize;
 
     let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
     let captured_cb = Arc::clone(&captured);

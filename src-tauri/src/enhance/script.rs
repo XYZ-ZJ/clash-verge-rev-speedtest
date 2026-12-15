@@ -28,10 +28,13 @@ pub(super) async fn use_script(script: String, config: Mapping, name: String) ->
         return (use_lowercase(&config), vec![], vec![]);
     }
 
-    let serialized = if needs_lowercase_normalization(&config) {
-        serde_json::to_string(&use_lowercase(&config))
+    // Scrub app-owned control-plane keys so scripts cannot read controller
+    // secrets or passwords; the enhance chain restores them afterwards.
+    let sanitized = sanitize_config_for_script(&config);
+    let serialized = if needs_lowercase_normalization(&sanitized) {
+        serde_json::to_string(&use_lowercase(&sanitized))
     } else {
-        serde_json::to_string(&config)
+        serde_json::to_string(&sanitized)
     };
     let json = match serialized {
         Ok(json) if json.len() <= MAX_JSON_SIZE => json,
@@ -261,6 +264,32 @@ fn eval_script(script: &str, config_json: &str, name: &String) -> EvalOutcome {
     }
 }
 
+/// App-owned control-plane keys hidden from user scripts to avoid leaking
+/// controller secrets or passwords; the enhance chain restores them afterwards.
+const SCRUBBED_SCRIPT_KEYS: [&str; 6] = [
+    "secret",
+    "authentication",
+    "external-controller",
+    "external-controller-unix",
+    "external-controller-pipe",
+    "external-controller-cors",
+];
+
+/// Returns a sanitized copy of `config` with control-plane keys removed, so
+/// the script input never exposes controller secrets while behavior is kept.
+pub(super) fn sanitize_config_for_script(config: &Mapping) -> Mapping {
+    let mut sanitized = Mapping::new();
+    for (key, value) in config {
+        let scrubbed = key
+            .as_str()
+            .is_some_and(|key| SCRUBBED_SCRIPT_KEYS.contains(&key.to_ascii_lowercase().as_str()));
+        if !scrubbed {
+            sanitized.insert(key.clone(), value.clone());
+        }
+    }
+    sanitized
+}
+
 fn needs_lowercase_normalization(mapping: &Mapping) -> bool {
     mapping
         .keys()
@@ -300,5 +329,42 @@ fn bound_profile_name(s: &str) -> &str {
         &s[..cut]
     } else {
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_yaml_ng::Value;
+
+    #[test]
+    fn sanitize_config_for_script_removes_control_plane_keys() {
+        let mut config = Mapping::new();
+        for key in [
+            "secret",
+            "authentication",
+            "external-controller",
+            "external-controller-unix",
+            "external-controller-pipe",
+            "external-controller-cors",
+            "mixed-port",
+            "proxies",
+        ] {
+            config.insert(Value::String(key.into()), Value::Null);
+        }
+
+        let sanitized = sanitize_config_for_script(&config);
+        let mut keys: Vec<std::string::String> =
+            sanitized.keys().filter_map(|k| k.as_str().map(str::to_owned)).collect();
+        keys.sort();
+        assert_eq!(keys, vec!["mixed-port".to_owned(), "proxies".to_owned()]);
+    }
+
+    #[test]
+    fn sanitize_config_for_script_is_case_insensitive() {
+        let mut config = Mapping::new();
+        config.insert(Value::String("Secret".into()), Value::Null);
+        config.insert(Value::String("External-Controller".into()), Value::Null);
+        assert!(sanitize_config_for_script(&config).is_empty());
     }
 }

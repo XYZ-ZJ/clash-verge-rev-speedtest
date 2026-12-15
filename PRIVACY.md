@@ -4,7 +4,7 @@
 Linux, distributed from
 <https://github.com/XYZ-ZJ/clash-verge-rev-speedtest/releases>.
 
-**Last updated:** 2026-11-28
+**Last updated:** 2026-12-15
 
 Clash Verge Rev is a free and open-source graphical client for the
 [mihomo](https://github.com/MetaCubeX/mihomo) proxy core, maintained by
@@ -53,6 +53,8 @@ It contains:
   `webdav_url`, `webdav_username` and `webdav_password` are stored locally
   encrypted with AES-256-GCM (`aes-gcm`), while general settings remain local
   configuration fields.
+- `ip-risk-keys.json` — optional API keys you enter for the IP risk query
+  service (BYOK), stored locally encrypted with AES-256-GCM.
 - `config.yaml`, `profiles.yaml` and `profiles/` — your proxy configuration and
   downloaded subscriptions. These normally contain **subscription URLs (which
   often embed a personal token), proxy server addresses, ports, passwords and
@@ -117,30 +119,39 @@ update.
 
 ### 4.5 IP information card and network diagnostic services — *user-initiated by default*
 
-On startup, the Home page IP information and DNS leak cards do **not** query
-external endpoints automatically. Queries are sent when you click refresh on a
-card, or about every 5 minutes only if you explicitly enable the card's
-auto-refresh switch while the card is visible and the window is shown.
+The Home page IP information card and the IP Detail modal do **not** query any
+external endpoint until you confirm the one-time privacy notice. No egress
+probe or IP risk query runs before you click one of the consent buttons
+("Allow Egress + Risk Scoring" or "Allow Egress Only").
 
-To look up your apparent public IP address and geolocation, the card queries
-one randomly chosen service from:
-`api.ipquery.io`, `ipwho.is`, `api.ipapi.is`, `ip.api.skk.moe`,
-`get.geojs.io`, `ipapi.co`, `api.ip.sb`.
-
-When opening detailed IP Info, Egress Analysis, or triggering the DNS Leak
-card, the application queries specialised analysis endpoints on demand:
-- **Detailed IP lookup & fraud/risk scoring:** `https://ipinfo.io/widget/demo/…`,
-  `https://ipinfo.check.place/…`, `https://api.ipapi.is/…`,
-  `https://api.ipquery.io/…`, `https://proxycheck.io/v2/…`,
-  `https://scamalytics.com/ip/…`.
-- **Direct & proxy egress detection:** `https://4.ipw.cn`,
-  `https://api.bilibili.com/x/web-interface/zone`, `https://api.ip.sb/geoip`,
-  `https://1.1.1.1/cdn-cgi/trace`, `https://speed.cloudflare.com/meta`, plus
-  WebRTC STUN discovery against `stun:stun.cloudflare.com:3478` and
-  `stun:stun.google.com:19302`.
+After consent, the following endpoints may be contacted:
+- **Egress probes (Rust backend, `feat/egress.rs`):** `https://api.ipify.org`,
+  `https://api64.ipify.org`, `https://4.ipw.cn`, `https://6.ipw.cn`,
+  `https://api.bilibili.com/x/web-interface/zone`, `https://myip.ipip.net`,
+  `https://ipinfo.io`, `https://api.ip.sb`, `https://ipwho.is`,
+  `https://api.ipapi.is`, `https://ipinfo.check.place`,
+  `https://speed.cloudflare.com/meta`, and `https://1.1.1.1/cdn-cgi/trace`.
+- **WebRTC STUN discovery:** `stun:stun.cloudflare.com:3478` and
+  `stun:stun.google.com:19302`. Cloudflare Turnstile checks were removed.
+- **Detailed IP lookup & fraud/risk scoring (optional, only when risk scoring
+  is enabled):** the Rust backend queries up to five risk sources —
+  `api.ip2location.io`, `scamalytics.com`, `api.ipapi.is`,
+  `api.abuseipdb.com`, and optionally `api.db-ip.com` when you configure its
+  BYOK key — via the `ipinfo.check.place` aggregator or direct official APIs
+  when configured.
 - **DNS Leak test (user-initiated unless auto-refresh enabled):** queries
   `https://{test_id}.bash.ws` and `https://bash.ws/dnsleak/test/{test_id}?json`
   from the mihomo process through the active proxy port.
+
+Both the homepage card and the IP Detail modal are gated by the one-time
+privacy confirmation before making any external probe; furthermore,
+fraud/risk-scoring endpoints are controlled by the *Settings → Basic → IP
+Risk Query* toggle, so choosing basic egress-only or turning risk queries off
+disables third-party risk-scoring requests completely.
+
+After consent, queries are sent when you click refresh on a card, or about
+every 5 minutes only if you explicitly enable the card's auto-refresh switch
+while the card is visible and the window is shown.
 
 By design these services see and return the IP address the request came from —
 that is the feature. If a proxy is active, they see the proxy's address.
@@ -163,9 +174,10 @@ Testing a proxy or group sends an HTTP request through that proxy to
 ### 4.8 Streaming availability test — *user-initiated*
 
 The unlock test sends requests through your local proxy port to the streaming
-and AI services being tested (Netflix, Disney+, YouTube, Spotify, OpenAI and
-similar). It runs only when you start it, and only through the proxy you have
-selected.
+and AI services being tested: Netflix, Disney+, YouTube, Spotify,
+OpenAI/ChatGPT, Microsoft Copilot, Reddit, Instagram, Meta AI, Amazon Prime
+Video, Bilibili, Bahamut, Claude and Gemini. It runs only when you start it,
+and only through the proxy you have selected.
 
 ### 4.9 DNS
 
@@ -190,6 +202,20 @@ trust. Backups are only transferred to that server.
 The proxy ports and the internal control port bind to `127.0.0.1` only. They are
 not exposed to your network unless you deliberately configure the core to allow
 LAN access.
+
+### 4.12 Local MCP service — *disabled by default*
+
+The built-in MCP (Model Context Protocol) service for AI-agent integration is
+off by default. When you enable it, it binds strictly to `127.0.0.1` (port
+`28890` by default) and is not exposed to your network.
+
+- Authentication defaults to a Bearer token stored in `mcp-secret.json`
+  (encrypted on disk). `mcp-instance.json` is written only when **Bridge Token
+  Discovery** is explicitly enabled.
+- Read operations redact credentials from profiles and URLs. `HighRisk` tools
+  require explicit opt-in; the No-Key (`none`) mode allows Read-only tools
+  only. Configuration patches are validated against a whitelist and create
+  local backups before applying, with automatic rollback on failure.
 
 ## 5. Third-party components and services
 
@@ -220,6 +246,11 @@ policies:
 - The IP information and DNS leak cards are manual by default and only query
   automatically when you turn on their auto-refresh toggle while visible
   (Section 4.5).
+- *Settings → Basic → IP Risk Query* — turn off third-party IP risk-scoring
+  requests completely (Section 4.5).
+- *Settings → Basic → MCP Service (AI Integration)* — disable the local MCP
+  service, or manage *Allow High-Risk Operations* and *Bridge Token Discovery*
+  (Section 4.12).
 - Everything else is a plain file on your disk: delete the application data
   directory to remove all stored data.
 

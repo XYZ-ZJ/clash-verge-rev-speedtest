@@ -28,11 +28,18 @@ export interface DelayUpdate {
 
 const CACHE_TTL = 30 * 60 * 1000
 
+// Batch concurrency bounds: a sensible default for typical subscription
+// groups, capped so very large lists do not flood the core at once.
+export const DEFAULT_DELAY_CONCURRENCY = 16
+export const MAX_DELAY_CONCURRENCY = 32
+
 class DelayManager {
   private cache = new Map<string, DelayUpdate>()
   private urlMap = new Map<string, string>()
 
-  private listenerMap = new Map<string, (update: DelayUpdate) => void>()
+  // Multiple views may subscribe to the same (name, group); a Set keeps every
+  // callback alive instead of letting the latest subscriber overwrite others.
+  private listenerMap = new Map<string, Set<(update: DelayUpdate) => void>>()
 
   private groupListenerMap = new Map<string, Set<() => void>>()
   // Consumers compare snapshot identity; replace it only when the group settles.
@@ -74,17 +81,20 @@ class DelayManager {
       this.pendingItemUpdates = new Map()
 
       updates.forEach((queue, key) => {
-        const listener = this.listenerMap.get(key)
-        if (!listener) return
+        const listeners = this.listenerMap.get(key)
+        if (!listeners) return
 
         queue.forEach((update) => {
-          try {
-            listener(update)
-          } catch (error) {
-            console.error(
-              `[DelayManager] 通知节点延迟监听器失败: ${key}`,
-              error,
-            )
+          // Copied before iterating: a listener is free to unsubscribe as it runs.
+          for (const listener of [...listeners]) {
+            try {
+              listener(update)
+            } catch (error) {
+              console.error(
+                `[DelayManager] 通知节点延迟监听器失败: ${key}`,
+                error,
+              )
+            }
           }
         })
       })
@@ -170,18 +180,42 @@ class DelayManager {
     return url || 'http://cp.cloudflare.com/generate_204'
   }
 
+  /** Subscribes one callback; several callbacks may coexist on the same
+   * (name, group). Returns a cleanup function that removes only this callback. */
   setListener(
     name: string,
     group: string,
     listener: (update: DelayUpdate) => void,
-  ) {
+  ): () => void {
     const key = hashKey(name, group)
-    this.listenerMap.set(key, listener)
+    const listeners = this.listenerMap.get(key) ?? new Set()
+    listeners.add(listener)
+    this.listenerMap.set(key, listeners)
+
+    return () => {
+      const current = this.listenerMap.get(key)
+      if (!current) return
+      current.delete(listener)
+      if (current.size === 0) this.listenerMap.delete(key)
+    }
   }
 
-  removeListener(name: string, group: string) {
+  /** Without `listener`, clears every callback for the (name, group) pair;
+   * with `listener`, removes only that callback and keeps the rest alive. */
+  removeListener(
+    name: string,
+    group: string,
+    listener?: (update: DelayUpdate) => void,
+  ) {
     const key = hashKey(name, group)
-    this.listenerMap.delete(key)
+    if (!listener) {
+      this.listenerMap.delete(key)
+      return
+    }
+    const current = this.listenerMap.get(key)
+    if (!current) return
+    current.delete(listener)
+    if (current.size === 0) this.listenerMap.delete(key)
   }
 
   /** Multiple views may subscribe independently; notifications occur only after settle. */
@@ -337,11 +371,9 @@ class DelayManager {
       try {
         const result = await Promise.race([invokePromise, timeoutPromise])
 
+        // Report the real RTT immediately; no artificial pacing floor so
+        // fast local/LAN/proxy nodes surface their true latency at once.
         const elapsedTime = Date.now() - startTime
-        if (elapsedTime < 500) {
-          await new Promise((resolve) => setTimeout(resolve, 500 - elapsedTime))
-        }
-
         const delay = result.delay
         const elapsed = elapsedTime
         debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
@@ -351,7 +383,6 @@ class DelayManager {
         if (timeoutHandle !== undefined) clearTimeout(timeoutHandle)
       }
     } catch (error) {
-      await new Promise((resolve) => setTimeout(resolve, 500))
       console.error(`[DelayManager] 延迟测试出错，代理: ${name}`, error)
       const delay = 1e6 // error
       const elapsed = Date.now() - startTime
@@ -364,7 +395,7 @@ class DelayManager {
     proxies: InteractableProxyMember[],
     group: string,
     timeout: number,
-    concurrency = 36,
+    concurrency = DEFAULT_DELAY_CONCURRENCY,
   ) {
     debugLog(
       `[DelayManager] 批量测试延迟开始，组: ${group}, 数量: ${proxies.length}, 并发数: ${concurrency}`,
@@ -384,13 +415,6 @@ class DelayManager {
       const currName = currMember.ref.name
 
       try {
-        // Stagger requests so a batch does not hit the core at once.
-        if (index > 1) {
-          await new Promise((resolve) =>
-            setTimeout(resolve, Math.random() * 200),
-          )
-        }
-
         // Do not reorder a list around the pointer while batch results are arriving.
         await this.measureDelay(currMember, group, timeout)
       } catch (error) {
@@ -404,12 +428,26 @@ class DelayManager {
       return help()
     }
 
-    const actualConcurrency = Math.min(concurrency, names.length, 10)
+    const actualConcurrency = Math.min(
+      Math.max(1, concurrency),
+      names.length,
+      MAX_DELAY_CONCURRENCY,
+    )
     debugLog(`[DelayManager] 实际并发数: ${actualConcurrency}`)
 
+    // Stagger only worker slot startup (once per worker) so a batch does not
+    // hit the core all at once, without adding per-item sleep overhead.
     const promiseList: Promise<void>[] = []
     for (let i = 0; i < actualConcurrency; i++) {
-      promiseList.push(help())
+      if (i === 0) {
+        promiseList.push(help())
+      } else {
+        promiseList.push(
+          new Promise<void>((resolve) =>
+            setTimeout(() => resolve(help()), i * 15),
+          ),
+        )
+      }
     }
 
     try {

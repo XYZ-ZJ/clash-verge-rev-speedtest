@@ -12,6 +12,10 @@ use std::{
 use tauri_plugin_updater::{Update, UpdaterExt as _};
 use tokio_util::sync::CancellationToken;
 
+/// Serializes `install_update` so concurrent install requests cannot race
+/// on the shared update cache.
+static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub struct SilentUpdater {
     update_ready: AtomicBool,
     manual_cancel: Mutex<Option<CancellationToken>>,
@@ -434,6 +438,13 @@ impl SilentUpdater {
         version: &str,
         on_event: impl Fn(DownloadEvent) + Sync,
     ) -> Result<InstallUpdateOutcome> {
+        // Serialize concurrent installs so two dialogs cannot race on the cache.
+        let _install_lock = INSTALL_LOCK.lock().await;
+        // Clear the ready flag on every exit path: success, cancellation, or failure.
+        let _ready_reset = scopeguard::guard(self, |updater| {
+            updater.update_ready.store(false, Ordering::Release);
+        });
+
         let cancel = CancellationToken::new();
         *self.manual_cancel.lock() = Some(cancel.clone());
         let prepared = tokio::select! {

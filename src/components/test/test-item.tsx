@@ -21,7 +21,7 @@ interface Props {
 
 export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
   const { t } = useTranslation()
-  const [anchorEl, setAnchorEl] = useState<any>(null)
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const [position, setPosition] = useState({ left: 0, top: 0 })
   const [delay, setDelay] = useState(-1)
   const { uid, name, icon, url } = itemData
@@ -48,7 +48,7 @@ export const TestItem = ({ itemData, onEdit, onDelete: removeTest }: Props) => {
     setAnchorEl(null)
     try {
       removeTest(uid!)
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err)
     }
   })

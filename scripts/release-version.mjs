@@ -28,6 +28,16 @@ import path from 'path'
 
 import { program } from 'commander'
 
+import {
+  getBaseVersion,
+  isValidVersion,
+  normalizeVersion,
+  updateCargoLockPackageVersion,
+  updateCargoTomlPackageVersion,
+  updatePackageJsonText,
+  updateTauriConfigText,
+} from './lib/version-helpers.mjs'
+
 function getGitShortCommit() {
   try {
     return execSync('git rev-parse --short HEAD').toString().trim()
@@ -81,22 +91,6 @@ function generateShortTimestamp(withCommit = false, useTauriCommit = false) {
   return `${month}${day}`
 }
 
-function isValidVersion(version) {
-  return /^v?\d+\.\d+\.\d+(-(alpha|beta|rc)(\.\d+)?)?(\+[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$/i.test(
-    version,
-  )
-}
-
-function normalizeVersion(version) {
-  return version.startsWith('v') ? version : `v${version}`
-}
-
-function getBaseVersion(version) {
-  let base = version.replace(/-(alpha|beta|rc)(\.\d+)?/i, '')
-  base = base.replace(/\+[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*/g, '')
-  return base
-}
-
 async function updatePackageVersion(newVersion) {
   const _dirname = process.cwd()
   const packageJsonPath = path.join(_dirname, 'package.json')
@@ -108,20 +102,13 @@ async function updatePackageVersion(newVersion) {
       '[INFO]: Current package.json version is: ',
       packageJson.version,
     )
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
-    const updatedData = data.replace(
-      /^(\s*"version"\s*:\s*)"[^"]+"/m,
-      `$1"${versionWithoutV}"`,
-    )
 
-    if (updatedData === data) {
-      throw new Error('version field was not found in package.json')
-    }
+    const updatedData = updatePackageJsonText(data, newVersion)
 
     await fs.writeFile(packageJsonPath, updatedData, 'utf8')
-    console.log(`[INFO]: package.json version updated to: ${versionWithoutV}`)
+    console.log(
+      `[INFO]: package.json version updated to: ${newVersion.replace(/^v/, '')}`,
+    )
   } catch (error) {
     console.error('Error updating package.json version:', error)
     throw error
@@ -133,23 +120,13 @@ async function updateCargoVersion(newVersion) {
   const cargoTomlPath = path.join(_dirname, 'src-tauri', 'Cargo.toml')
   try {
     const data = await fs.readFile(cargoTomlPath, 'utf8')
-    const lines = data.split('\n')
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
 
-    const updatedLines = lines.map((line) => {
-      if (line.trim().startsWith('version =')) {
-        return line.replace(
-          /version\s*=\s*"[^"]+"/,
-          `version = "${versionWithoutV}"`,
-        )
-      }
-      return line
-    })
+    const updatedData = updateCargoTomlPackageVersion(data, newVersion)
 
-    await fs.writeFile(cargoTomlPath, updatedLines.join('\n'), 'utf8')
-    console.log(`[INFO]: Cargo.toml version updated to: ${versionWithoutV}`)
+    await fs.writeFile(cargoTomlPath, updatedData, 'utf8')
+    console.log(
+      `[INFO]: Cargo.toml version updated to: ${newVersion.replace(/^v/, '')}`,
+    )
   } catch (error) {
     console.error('Error updating Cargo.toml version:', error)
     throw error
@@ -159,25 +136,15 @@ async function updateCargoVersion(newVersion) {
 async function updateCargoLockVersion(newVersion) {
   const _dirname = process.cwd()
   const cargoLockPath = path.join(_dirname, 'Cargo.lock')
-  const versionWithoutV = newVersion.startsWith('v')
-    ? newVersion.slice(1)
-    : newVersion
-  const packageVersionPattern =
-    /(\[\[package\]\]\r?\nname = "clash-verge"\r?\nversion = )"[^"]+"/
-
   try {
     const data = await fs.readFile(cargoLockPath, 'utf8')
-    const updatedData = data.replace(
-      packageVersionPattern,
-      `$1"${versionWithoutV}"`,
-    )
 
-    if (updatedData === data) {
-      throw new Error('clash-verge package entry was not found in Cargo.lock')
-    }
+    const updatedData = updateCargoLockPackageVersion(data, newVersion)
 
     await fs.writeFile(cargoLockPath, updatedData, 'utf8')
-    console.log(`[INFO]: Cargo.lock version updated to: ${versionWithoutV}`)
+    console.log(
+      `[INFO]: Cargo.lock version updated to: ${newVersion.replace(/^v/, '')}`,
+    )
   } catch (error) {
     console.error('Error updating Cargo.lock version:', error)
     throw error
@@ -190,27 +157,17 @@ async function updateTauriConfigVersion(newVersion) {
   try {
     const data = await fs.readFile(tauriConfigPath, 'utf8')
     const tauriConfig = JSON.parse(data)
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
 
     console.log(
       '[INFO]: Current tauri.conf.json version is: ',
       tauriConfig.version,
     )
 
-    const updatedData = data.replace(
-      /^(\s*"version"\s*:\s*)"[^"]+"/m,
-      `$1"${versionWithoutV}"`,
-    )
-
-    if (updatedData === data) {
-      throw new Error('version field was not found in tauri.conf.json')
-    }
+    const updatedData = updateTauriConfigText(data, newVersion)
 
     await fs.writeFile(tauriConfigPath, updatedData, 'utf8')
     console.log(
-      `[INFO]: tauri.conf.json version updated to: ${versionWithoutV}`,
+      `[INFO]: tauri.conf.json version updated to: ${newVersion.replace(/^v/, '')}`,
     )
   } catch (error) {
     console.error('Error updating tauri.conf.json version:', error)

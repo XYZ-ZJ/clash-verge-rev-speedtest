@@ -33,6 +33,10 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { getDnsLeakInfo } from '@/services/api'
+import {
+  computeRemainingSeconds,
+  getBackoffDelaySeconds,
+} from '@/services/ip-risk'
 import { useQuery } from '@/services/query-client'
 import getSystem from '@/utils/get-system'
 
@@ -88,7 +92,7 @@ type CountDownState = XOR<
 
 const DnsLeakCardContainer = forwardRef<
   HTMLElement,
-  React.PropsWithChildren<{ hasLeak?: boolean }>
+  React.PropsWithChildren<{ hasLeak?: boolean | null }>
 >(({ children, hasLeak }, ref) => {
   const { t } = useTranslation()
   const { refetch: mutate } = useDnsLeakInfo()
@@ -97,10 +101,16 @@ const DnsLeakCardContainer = forwardRef<
     <EnhancedCard
       title={t('home.components.dnsLeak.title')}
       icon={<SecurityOutlined />}
-      iconColor={hasLeak ? 'warning' : 'primary'}
+      iconColor={
+        hasLeak === true ? 'warning' : hasLeak === false ? 'primary' : 'info'
+      }
       ref={ref}
       action={
-        <IconButton size="small" onClick={() => mutate()}>
+        <IconButton
+          size="small"
+          aria-label={t('shared.actions.refresh')}
+          onClick={() => mutate()}
+        >
           <RefreshOutlined />
         </IconButton>
       }
@@ -136,13 +146,28 @@ export const DnsLeakCard = () => {
     refetch: mutate,
   } = useDnsLeakInfo(autoRefresh)
 
+  // Consecutive auto-refresh failure count for exponential backoff.
+  const failureCountRef = useRef(0)
+  // Absolute timestamp (ms) of the next scheduled refresh; survives failed
+  // ticks so backoff delays are not immediately overwritten by the next tick.
+  const nextRefreshAtRef = useRef<number | null>(null)
+
+  // Track successful fetches (manual or auto) to reschedule the next refresh.
+  useEffect(() => {
+    const ts = dnsData?.lastFetchTs
+    if (ts == null) return
+    nextRefreshAtRef.current = ts + DNS_REFRESH_SECONDS * 1000
+    failureCountRef.current = 0
+  }, [dnsData?.lastFetchTs])
+
   const onCountdownTick = useEffectEvent(async () => {
     const now = Date.now()
     const ts = dnsData?.lastFetchTs
-    if (!ts) return
+    const targetTs =
+      nextRefreshAtRef.current ?? (ts ? ts + DNS_REFRESH_SECONDS * 1000 : null)
+    if (targetTs === null) return
 
-    const elapsed = Math.floor((now - ts) / 1000)
-    const remaining = DNS_REFRESH_SECONDS - elapsed
+    const remaining = computeRemainingSeconds(targetTs, now) ?? 0
 
     if (remaining <= 0) {
       if (
@@ -154,10 +179,21 @@ export const DnsLeakCard = () => {
         setCountdown({ type: 'revalidating' })
         try {
           await mutate()
-        } finally {
+          // Reset the failure count and reschedule on success.
+          failureCountRef.current = 0
+          nextRefreshAtRef.current = Date.now() + DNS_REFRESH_SECONDS * 1000
           setCountdown({
             type: 'countdown',
             remainingSeconds: DNS_REFRESH_SECONDS,
+          })
+        } catch {
+          // Exponential backoff on failure: 30s -> 60s -> 120s -> 300s.
+          const delaySec = getBackoffDelaySeconds(failureCountRef.current)
+          failureCountRef.current += 1
+          nextRefreshAtRef.current = Date.now() + delaySec * 1000
+          setCountdown({
+            type: 'countdown',
+            remainingSeconds: delaySec,
           })
         }
       }
@@ -184,7 +220,12 @@ export const DnsLeakCard = () => {
       !initialAutoTriggeredRef.current
     ) {
       initialAutoTriggeredRef.current = true
-      void mutate()
+      void mutate().catch(() => {
+        // Back off on initial failure instead of getting stuck retrying.
+        const delaySec = getBackoffDelaySeconds(failureCountRef.current)
+        failureCountRef.current += 1
+        nextRefreshAtRef.current = Date.now() + delaySec * 1000
+      })
     }
   }, [autoRefresh, hasIntersected, dnsData, error, isFetching, mutate])
 
@@ -346,7 +387,11 @@ export const DnsLeakCard = () => {
       break
     default: {
       const primaryServer = dnsData?.servers?.[0]
-      const hasLeak = dnsData?.hasLeak ?? false
+      // Tri-state: true = leaking (warning), false = no leak (success),
+      // null/undefined = indeterminate (neutral grey).
+      const hasLeak = dnsData?.hasLeak
+      const leakState =
+        hasLeak === true ? 'warn' : hasLeak === false ? 'ok' : 'unknown'
 
       mainElement = (
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -361,18 +406,26 @@ export const DnsLeakCard = () => {
           >
             <Chip
               icon={
-                hasLeak ? (
-                  <GppMaybeOutlined fontSize="small" />
-                ) : (
+                leakState === 'ok' ? (
                   <GppGoodOutlined fontSize="small" />
+                ) : (
+                  <GppMaybeOutlined fontSize="small" />
                 )
               }
               label={
-                hasLeak
+                leakState === 'warn'
                   ? t('home.components.dnsLeak.status.leaking')
-                  : t('home.components.dnsLeak.status.safe')
+                  : leakState === 'ok'
+                    ? t('home.components.dnsLeak.status.safe')
+                    : t('home.components.dnsLeak.status.unknown')
               }
-              color={hasLeak ? 'warning' : 'success'}
+              color={
+                leakState === 'warn'
+                  ? 'warning'
+                  : leakState === 'ok'
+                    ? 'success'
+                    : 'default'
+              }
               size="small"
               sx={{ fontWeight: 'medium', height: 26 }}
             />
@@ -468,7 +521,15 @@ export const DnsLeakCard = () => {
                       : 'N/A'}
                   </Typography>
                   {primaryServer?.ip && (
-                    <IconButton size="small" onClick={toggleShowIp}>
+                    <IconButton
+                      size="small"
+                      aria-label={
+                        showIp
+                          ? t('home.components.ipInfo.detailModal.hideIp')
+                          : t('home.components.ipInfo.detailModal.showIp')
+                      }
+                      onClick={toggleShowIp}
+                    >
                       {showIp ? (
                         <VisibilityOffOutlined fontSize="small" />
                       ) : (
@@ -499,9 +560,11 @@ export const DnsLeakCard = () => {
               <InfoItem
                 label={t('home.components.dnsLeak.labels.conclusion')}
                 value={
-                  hasLeak
+                  leakState === 'warn'
                     ? t('home.components.dnsLeak.status.leaking')
-                    : t('home.components.dnsLeak.status.safe')
+                    : leakState === 'ok'
+                      ? t('home.components.dnsLeak.status.safe')
+                      : t('home.components.dnsLeak.status.unknown')
                 }
               />
             </Box>
@@ -547,12 +610,19 @@ export const DnsLeakCard = () => {
                 overflow: 'hidden',
                 whiteSpace: 'nowrap',
                 fontWeight: 'medium',
-                color: hasLeak ? 'warning.main' : 'success.main',
+                color:
+                  leakState === 'warn'
+                    ? 'warning.main'
+                    : leakState === 'ok'
+                      ? 'success.main'
+                      : 'text.secondary',
               }}
             >
-              {hasLeak
+              {leakState === 'warn'
                 ? t('home.components.dnsLeak.status.leaking')
-                : t('home.components.dnsLeak.status.safe')}
+                : leakState === 'ok'
+                  ? t('home.components.dnsLeak.status.safe')
+                  : t('home.components.dnsLeak.status.unknown')}
             </Typography>
           </Box>
         </Box>
@@ -562,10 +632,7 @@ export const DnsLeakCard = () => {
   }
 
   return (
-    <DnsLeakCardContainer
-      ref={containerRef}
-      hasLeak={dnsData?.hasLeak ?? false}
-    >
+    <DnsLeakCardContainer ref={containerRef} hasLeak={dnsData?.hasLeak}>
       {mainElement}
     </DnsLeakCardContainer>
   )

@@ -11,7 +11,12 @@ import {
 import { useLockFn } from 'ahooks'
 import type { Ref } from 'react'
 import { useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import {
+  Controller,
+  useForm,
+  type FieldPathValue,
+  type Path,
+} from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import { BaseDialog, Switch } from '@/components/base'
@@ -93,7 +98,10 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
       reset()
       if (item) {
         Object.entries(item).forEach(([key, value]) => {
-          setValue(key as any, value)
+          setValue(
+            key as Path<IProfileItem>,
+            value as FieldPathValue<IProfileItem, Path<IProfileItem>>,
+          )
         })
       }
       setOpenType('edit')

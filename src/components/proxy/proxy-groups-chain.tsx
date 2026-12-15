@@ -78,7 +78,7 @@ interface ProxyGroupsChainProps {
   mode: string
   chainConfigData?: string | null
   onExitChainMode: () => void
-  availableGroups: any[]
+  availableGroups: ProxyGroupView[]
   activeSelectedGroup: string | null
   showScrollTop: boolean
 
@@ -93,7 +93,7 @@ interface ProxyGroupsChainProps {
   // Shared callbacks
   onCheckAll: (groupName: string) => void
   onHeadState: (groupName: string, patch: Partial<HeadState>) => void
-  onLocation: (group: any) => void
+  onLocation: (group: ProxyGroupView) => void
   onGroupSelect: (groupName: string) => void
   onScrollToTop: () => void
 }
@@ -245,7 +245,7 @@ function ProxyVirtualList({
   activeStickyIndex: number | null
   isChainMode?: boolean
   measureElement: (node: Element | null) => void
-  onLocation: (group: any) => void
+  onLocation: (group: ProxyGroupView) => void
   onCheckAll: (groupName: string) => void
   onHeadState: (groupName: string, patch: Partial<HeadState>) => void
   onChangeProxy: (group: ProxyGroupView, member: ResolvedProxyMember) => void
@@ -362,18 +362,25 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
   )
 
   useEffect(() => {
-    if (currentProxyChain.length > 0) {
-      const persistedChain = currentProxyChain.map(
-        ({ id, name, type, delay }) => ({
-          id,
-          name,
-          type,
-          delay,
-        }),
-      )
-      localStorage.setItem('proxy-chain-items', JSON.stringify(persistedChain))
-    } else {
-      localStorage.removeItem('proxy-chain-items')
+    try {
+      if (currentProxyChain.length > 0) {
+        const persistedChain = currentProxyChain.map(
+          ({ id, name, type, delay }) => ({
+            id,
+            name,
+            type,
+            delay,
+          }),
+        )
+        localStorage.setItem(
+          'proxy-chain-items',
+          JSON.stringify(persistedChain),
+        )
+      } else {
+        localStorage.removeItem('proxy-chain-items')
+      }
+    } catch {
+      // Storage may be unavailable; persistence is best-effort only.
     }
   }, [currentProxyChain])
 
@@ -415,9 +422,13 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
       } catch {
         return
       }
-      localStorage.removeItem('proxy-chain-group')
-      localStorage.removeItem('proxy-chain-exit-node')
-      localStorage.removeItem('proxy-chain-items')
+      try {
+        localStorage.removeItem('proxy-chain-group')
+        localStorage.removeItem('proxy-chain-exit-node')
+        localStorage.removeItem('proxy-chain-items')
+      } catch {
+        // Storage may be unavailable; persistence is best-effort only.
+      }
       setProxyChain([])
     }
     onGroupSelect(groupName)

@@ -59,3 +59,53 @@ describe('group delay completion', () => {
     stop()
   })
 })
+
+describe('item delay listeners', () => {
+  test('two independent listeners on the same (name, group) both receive updates', async () => {
+    const first: number[] = []
+    const second: number[] = []
+    const stopFirst = delayManager.setListener('multi', 'g', (update) =>
+      first.push(update.delay),
+    )
+    const stopSecond = delayManager.setListener('multi', 'g', (update) =>
+      second.push(update.delay),
+    )
+
+    delayManager.setDelay('multi', 'g', 42)
+    await flush()
+
+    expect(first).toEqual([42])
+    expect(second).toEqual([42])
+
+    stopFirst()
+    first.length = 0
+    second.length = 0
+
+    // Removing one listener keeps the other alive.
+    delayManager.setDelay('multi', 'g', 77)
+    await flush()
+
+    expect(first).toEqual([])
+    expect(second).toEqual([77])
+
+    stopSecond()
+  })
+
+  test('removeListener with a callback removes only that callback', async () => {
+    const kept: number[] = []
+    const removed = (update: { delay: number }) => kept.push(update.delay)
+    const stopKept = delayManager.setListener('partial', 'g', removed)
+    delayManager.setListener('partial', 'g', (update) =>
+      kept.push(update.delay),
+    )
+
+    delayManager.removeListener('partial', 'g', removed)
+    delayManager.setDelay('partial', 'g', 10)
+    await flush()
+
+    // Only the surviving listener receives the update.
+    expect(kept).toEqual([10])
+
+    stopKept()
+  })
+})

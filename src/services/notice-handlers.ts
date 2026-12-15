@@ -12,7 +12,10 @@ import type { NoticeStatus } from '@/services/contract'
 import { hideNotice, showNotice } from '@/services/notice-service'
 import { requestService } from '@/services/service-request'
 
-type NavigateFunction = (path: string, options?: any) => void
+type NavigateFunction = (
+  path: string,
+  options?: { state?: unknown; replace?: boolean },
+) => void
 
 let shownStartupError: string | null = null
 // Reads can settle out of order; only the newest may act, and a reset counts as one.

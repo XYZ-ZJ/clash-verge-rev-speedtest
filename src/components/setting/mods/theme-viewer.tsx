@@ -10,6 +10,7 @@ import {
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import {
+  type ChangeEvent,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -55,9 +56,10 @@ export function ThemeViewer(props: { ref?: React.Ref<DialogRef> }) {
     sx: { width: 135 },
   } as const
 
-  const handleChange = (field: keyof typeof theme) => (e: any) => {
-    setTheme((t) => ({ ...t, [field]: e.target.value }))
-  }
+  const handleChange =
+    (field: keyof typeof theme) => (e: ChangeEvent<HTMLInputElement>) => {
+      setTheme((t) => ({ ...t, [field]: e.target.value }))
+    }
 
   const onSave = useLockFn(async () => {
     try {

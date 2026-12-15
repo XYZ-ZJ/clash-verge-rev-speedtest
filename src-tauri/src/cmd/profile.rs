@@ -172,6 +172,14 @@ pub async fn delete_profile(index: std::string::String) -> CmdResult {
                 candidate.save_file().await?;
                 None
             };
+            if !plan.retained_companions.is_empty() {
+                logging!(
+                    info,
+                    Type::Cmd,
+                    "Preserved shared companion profiles still referenced by other profiles: {:?}",
+                    plan.retained_companions
+                );
+            }
             let current = candidate.current.clone();
             plan.cleanup().await;
             Ok((candidate, Ok((should_update, current, guard))))
@@ -425,8 +433,15 @@ pub async fn patch_profiles_config_by_profile_index(profile_index: String) -> Cm
 #[tauri::command]
 #[specta::specta]
 pub async fn patch_profile(index: std::string::String, profile: ProfilePatch) -> CmdResult {
-    let profile: PrfItem = profile.into();
+    let mut profile: PrfItem = profile.into();
     let index: String = index.into();
+
+    // Keep the auto-update interval within the shared bounds before persisting.
+    if let Some(option) = profile.option.as_mut()
+        && let Some(interval) = option.update_interval
+    {
+        option.update_interval = Some(crate::config::clamp_update_interval_minutes(interval));
+    }
     let profiles = Config::profiles().await;
     let should_refresh_timer = if let Ok(old_profile) = profiles.latest_arc().get_item(&index)
         && let Some(new_option) = profile.option.as_ref()

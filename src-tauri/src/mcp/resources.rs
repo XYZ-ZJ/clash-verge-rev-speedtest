@@ -5,7 +5,8 @@ use crate::utils::help;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-pub fn list_resources() -> Vec<Value> {
+/// All registered resources, filtered by what the runtime policy permits.
+pub fn list_resources(policy: &crate::mcp::RuntimePolicy) -> Vec<Value> {
     vec![
         json!({
             "uri": "clash-verge://status",
@@ -28,6 +29,14 @@ pub fn list_resources() -> Vec<Value> {
             "mimeType": "application/yaml"
         }),
     ]
+    .into_iter()
+    .filter(|resource| {
+        resource
+            .get("uri")
+            .and_then(|v| v.as_str())
+            .is_some_and(|uri| super::permissions::is_resource_permitted(uri, policy))
+    })
+    .collect()
 }
 
 pub async fn read_resource(uri: &str) -> Result<Vec<Value>> {
@@ -89,6 +98,7 @@ pub async fn read_resource(uri: &str) -> Result<Vec<Value>> {
             let mut mapping = runtime.config.clone().unwrap_or_default();
             mapping.remove("secret");
             let yaml = crate::utils::yaml_emitter::to_mihomo_config_string(&mapping)?;
+            let yaml = super::redact::redact_profile_content(&yaml);
             Ok(vec![json!({
                 "uri": uri,
                 "mimeType": "application/yaml",

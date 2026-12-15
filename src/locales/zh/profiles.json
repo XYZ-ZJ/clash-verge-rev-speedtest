@@ -192,6 +192,8 @@
       }
     },
     "editor": {
+      "title": "编辑订阅",
+      "confirmClose": "存在未保存的修改，确定要放弃更改并关闭编辑器吗？",
       "actions": {
         "format": "格式化文档"
       },

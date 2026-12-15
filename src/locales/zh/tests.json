@@ -50,12 +50,32 @@
       "actions": {
         "testing": "测试中..."
       },
+      "badges": {
+        "experimental": "实验性"
+      },
       "empty": "暂无解锁测试项目",
       "messages": {
         "detectionFailedWithName": "{{name}} 检测失败",
         "detectionTimeout": "检测超时或失败"
       },
-      "title": "解锁测试"
+      "notices": {
+        "splitRouting": "探测使用当前代理端口，结果可能与规则分流后的服务出口不同。"
+      },
+      "states": {
+        "pending": "待检测",
+        "unlocked": "已解锁",
+        "blocked": "未解锁",
+        "ipv4Only": "仅 IPv4",
+        "restricted": "受限",
+        "failed": "检测失败",
+        "unknown": "未知"
+      },
+      "title": "解锁测试",
+      "types": {
+        "native": "原生解锁",
+        "suspectedDns": "疑似 DNS 解锁",
+        "unknown": "未知"
+      }
     }
   }
 }

@@ -7,6 +7,7 @@ import {
   RefreshRounded,
 } from '@mui/icons-material'
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -25,6 +26,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseEmpty, BasePage } from '@/components/base'
+import type { UnlockState, UnlockType } from '@/services/bindings'
 import {
   checkMediaUnlock,
   checkMediaUnlockItem,
@@ -35,19 +37,46 @@ import { showNotice } from '@/services/notice-service'
 
 const UNLOCK_RESULTS_STORAGE_KEY = 'clash_verge_unlock_results'
 
-const STATUS_LABEL_KEYS: Record<string, string> = {
-  Pending: 'tests.statuses.test.pending',
-  Yes: 'tests.statuses.test.yes',
-  No: 'tests.statuses.test.no',
-  Failed: 'tests.statuses.test.failed',
-  Risky: 'tests.statuses.test.risky',
-  Completed: 'tests.statuses.test.completed',
-  'Disallowed ISP': 'tests.statuses.test.disallowedIsp',
-  'Originals Only': 'tests.statuses.test.originalsOnly',
-  'No (IP Banned By Disney+)': 'tests.statuses.test.noDisney',
-  'Unsupported Country/Region': 'tests.statuses.test.unsupportedRegion',
-  'Failed (Network Connection)': 'tests.statuses.test.failedNetwork',
+const STATE_LABEL_KEYS: Record<UnlockState, string> = {
+  pending: 'tests.unlock.page.states.pending',
+  unlocked: 'tests.unlock.page.states.unlocked',
+  blocked: 'tests.unlock.page.states.blocked',
+  ipv4_only: 'tests.unlock.page.states.ipv4Only',
+  restricted: 'tests.unlock.page.states.restricted',
+  failed: 'tests.unlock.page.states.failed',
+  unknown: 'tests.unlock.page.states.unknown',
 }
+
+const UNLOCK_TYPE_LABEL_KEYS: Record<UnlockType, string> = {
+  native: 'tests.unlock.page.types.native',
+  suspected_dns: 'tests.unlock.page.types.suspectedDns',
+  unknown: 'tests.unlock.page.types.unknown',
+}
+
+// Maps legacy `status` strings to structured states for older cached items.
+const STATE_FROM_STATUS: Record<string, UnlockState> = {
+  Pending: 'pending',
+  Yes: 'unlocked',
+  No: 'blocked',
+  'IPv4 Only': 'ipv4_only',
+  'Originals Only': 'restricted',
+  Soon: 'restricted',
+  Restricted: 'restricted',
+  Failed: 'failed',
+  Unknown: 'unknown',
+}
+
+// Fills defaults for older cached `localStorage` entries that predate the
+// structured `state` / `unlock_type` / `experimental` / `reason` / `ip_stack`
+// fields.
+const normalizeUnlockItem = (item: UnlockItem): UnlockItem => ({
+  ...item,
+  state: item.state ?? STATE_FROM_STATUS[item.status] ?? 'unknown',
+  reason: item.reason ?? null,
+  unlock_type: item.unlock_type ?? 'unknown',
+  experimental: item.experimental ?? false,
+  ip_stack: item.ip_stack ?? null,
+})
 
 const normalizeUnlockName = (name: string) => name.trim().toLowerCase()
 
@@ -113,7 +142,9 @@ const UnlockPage = () => {
     try {
       const itemsJson = localStorage.getItem(UNLOCK_RESULTS_STORAGE_KEY)
       if (itemsJson) {
-        storedItems = dedupeUnlockItems(JSON.parse(itemsJson) as UnlockItem[])
+        storedItems = dedupeUnlockItems(
+          (JSON.parse(itemsJson) as UnlockItem[]).map(normalizeUnlockItem),
+        )
       }
     } catch (err) {
       console.error('Failed to load results from storage:', err)
@@ -127,7 +158,10 @@ const UnlockPage = () => {
         )
         const mergedItems = defaultItems.map((item) => {
           const matchedItem = existingMap.get(normalizeUnlockName(item.name))
-          return matchedItem ? { ...matchedItem, name: item.name } : item
+          const merged = matchedItem
+            ? { ...matchedItem, name: item.name }
+            : item
+          return normalizeUnlockItem(merged)
         })
 
         const sortedItems = mergedItems.sort((a, b) =>
@@ -136,7 +170,7 @@ const UnlockPage = () => {
         if (!mountedRef.current) return
         unlockItemsRef.current = sortedItems
         setUnlockItems(sortedItems)
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('Failed to get unlock items:', err)
       }
     })()
@@ -160,7 +194,7 @@ const UnlockPage = () => {
     try {
       setIsCheckingAll(true)
       setLoadingItems(unlockItemsRef.current.map((item) => item.name))
-      const result = await checkMediaUnlock(onComplete)
+      const result = await checkMediaUnlock(onComplete, true)
       const resultMap = new Map(result.map((item) => [item.name, item]))
       const mergedItems = unlockItemsRef.current
         .map((item) => resultMap.get(item.name) ?? item)
@@ -171,7 +205,7 @@ const UnlockPage = () => {
       if (mountedRef.current) {
         setUnlockItems(mergedItems)
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (mountedRef.current) {
         showNotice.error('tests.unlock.page.messages.detectionTimeout', err)
       }
@@ -198,7 +232,7 @@ const UnlockPage = () => {
       if (mountedRef.current) {
         setUnlockItems(updatedItems)
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (mountedRef.current) {
         showNotice.error(
           'tests.unlock.page.messages.detectionFailedWithName',
@@ -214,42 +248,57 @@ const UnlockPage = () => {
     }
   }
 
-  // 状态颜色
-  const getStatusColor = (status: string) => {
-    if (status === 'Pending') return 'default'
-    if (status === 'Yes') return 'success'
-    if (status === 'No') return 'error'
-    if (status === 'Soon' || status === 'Risky') return 'warning'
-    if (status.includes('Failed')) return 'error'
-    if (status === 'Completed') return 'info'
-    if (
-      status === 'Disallowed ISP' ||
-      status === 'Blocked' ||
-      status === 'Unsupported Country/Region'
-    ) {
-      return 'error'
+  // State chip color
+  const getStateColor = (state: UnlockState | undefined) => {
+    switch (state) {
+      case 'unlocked':
+        return 'success'
+      case 'blocked':
+      case 'failed':
+        return 'error'
+      case 'ipv4_only':
+      case 'restricted':
+        return 'warning'
+      case 'pending':
+        return 'default'
+      default:
+        return 'info'
     }
-    return 'default'
   }
 
-  // 状态图标
-  const getStatusIcon = (status: string) => {
-    if (status === 'Pending') return <PendingOutlined />
-    if (status === 'Yes') return <CheckCircleOutlined />
-    if (status === 'No') return <CancelOutlined />
-    if (status === 'Soon') return <AccessTimeOutlined />
-    return <HelpOutlined />
+  // State icon
+  const getStateIcon = (state: UnlockState | undefined) => {
+    switch (state) {
+      case 'pending':
+        return <PendingOutlined />
+      case 'unlocked':
+        return <CheckCircleOutlined />
+      case 'blocked':
+      case 'failed':
+        return <CancelOutlined />
+      case 'restricted':
+        return <AccessTimeOutlined />
+      default:
+        return <HelpOutlined />
+    }
   }
 
-  // 边框色
-  const getStatusBorderColor = (status: string) => {
-    if (status === 'Yes') return theme.palette.success.main
-    if (status === 'No') return theme.palette.error.main
-    if (status === 'Soon' || status === 'Risky')
-      return theme.palette.warning.main
-    if (status.includes('Failed')) return theme.palette.error.main
-    if (status === 'Completed') return theme.palette.info.main
-    return theme.palette.divider
+  // Card border color derived from the structured state
+  const getStateBorderColor = (state: UnlockState | undefined) => {
+    switch (state) {
+      case 'unlocked':
+        return theme.palette.success.main
+      case 'blocked':
+      case 'failed':
+        return theme.palette.error.main
+      case 'ipv4_only':
+      case 'restricted':
+        return theme.palette.warning.main
+      case 'unknown':
+        return theme.palette.info.main
+      default:
+        return theme.palette.divider
+    }
   }
 
   const isDark = theme.palette.mode === 'dark'
@@ -283,6 +332,9 @@ const UnlockPage = () => {
         </Box>
       }
     >
+      <Alert severity="info" variant="outlined" sx={{ mb: 1.5 }}>
+        {t('tests.unlock.page.notices.splitRouting')}
+      </Alert>
       {unlockItems.length === 0 ? (
         <Box
           sx={{
@@ -303,7 +355,7 @@ const UnlockPage = () => {
                 sx={{
                   height: '100%',
                   borderRadius: 2,
-                  borderLeft: `4px solid ${getStatusBorderColor(item.status)}`,
+                  borderLeft: `4px solid ${getStateBorderColor(item.state)}`,
                   backgroundColor: isDark ? '#282a36' : '#ffffff',
                   position: 'relative',
                   overflow: 'hidden',
@@ -376,15 +428,24 @@ const UnlockPage = () => {
                     }}
                   >
                     <Chip
-                      label={t(STATUS_LABEL_KEYS[item.status] ?? item.status)}
-                      color={getStatusColor(item.status)}
+                      label={t(STATE_LABEL_KEYS[item.state ?? 'unknown'])}
+                      color={getStateColor(item.state)}
                       size="small"
-                      icon={getStatusIcon(item.status)}
+                      icon={getStateIcon(item.state)}
                       sx={{
                         fontWeight:
-                          item.status === 'Pending' ? 'normal' : 'bold',
+                          item.state === 'pending' ? 'normal' : 'bold',
                       }}
                     />
+
+                    {item.experimental && (
+                      <Chip
+                        label={t('tests.unlock.page.badges.experimental')}
+                        size="small"
+                        variant="outlined"
+                        color="secondary"
+                      />
+                    )}
 
                     {item.region && (
                       <Chip
@@ -394,7 +455,38 @@ const UnlockPage = () => {
                         color="info"
                       />
                     )}
+
+                    <Chip
+                      label={t(
+                        UNLOCK_TYPE_LABEL_KEYS[item.unlock_type ?? 'unknown'],
+                      )}
+                      size="small"
+                      variant="outlined"
+                    />
+
+                    {item.ip_stack && (
+                      <Chip
+                        label={item.ip_stack}
+                        size="small"
+                        variant="outlined"
+                        color="primary"
+                      />
+                    )}
                   </Box>
+
+                  {item.reason && (
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        display: 'block',
+                        mt: 0.5,
+                        color: 'text.secondary',
+                        fontSize: '0.72rem',
+                      }}
+                    >
+                      {item.reason}
+                    </Typography>
+                  )}
                 </Box>
 
                 <Divider

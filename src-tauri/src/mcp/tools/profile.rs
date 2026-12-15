@@ -1,4 +1,3 @@
-use super::require_high_risk;
 use crate::config::{Config, PrfOption};
 use crate::constants::files::DNS_CONFIG;
 use crate::core::{CoreManager, handle, validate::CoreConfigValidator};
@@ -8,7 +7,7 @@ use crate::{cmd, feat};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-pub fn definitions(allow_high_risk: bool) -> Vec<Value> {
+pub fn definitions() -> Vec<Value> {
     let mut tools = vec![
         json!({
             "name": "clash_list_profiles",
@@ -102,34 +101,32 @@ pub fn definitions(allow_high_risk: bool) -> Vec<Value> {
         }),
     ];
 
-    if allow_high_risk {
-        tools.push(json!({
-            "name": "clash_save_script_file",
-            "description": "[High-Risk] Save and validate a JS script profile (executed by boa_engine).",
-            "inputSchema": {
-                "type": "object",
-                "required": ["uid", "script_content"],
-                "properties": {
-                    "uid": { "type": "string" },
-                    "script_content": { "type": "string" },
-                    "expected_sha256": { "type": "string" }
-                }
+    tools.push(json!({
+        "name": "clash_save_script_file",
+        "description": "[High-Risk] Save and validate a JS script profile (executed by boa_engine).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["uid", "script_content"],
+            "properties": {
+                "uid": { "type": "string" },
+                "script_content": { "type": "string" },
+                "expected_sha256": { "type": "string" }
             }
-        }));
-        tools.push(json!({
-            "name": "clash_import_profile_url",
-            "description": "[High-Risk] Import a remote subscription profile from URL (with SSRF validation).",
-            "inputSchema": {
-                "type": "object",
-                "required": ["url"],
-                "properties": {
-                    "url": { "type": "string" },
-                    "allow_private_url": { "type": "boolean", "default": false },
-                    "option": { "type": "object" }
-                }
+        }
+    }));
+    tools.push(json!({
+        "name": "clash_import_profile_url",
+        "description": "[High-Risk] Import a remote subscription profile from URL (with SSRF validation).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["url"],
+            "properties": {
+                "url": { "type": "string" },
+                "allow_private_url": { "type": "boolean", "default": false },
+                "option": { "type": "object" }
             }
-        }));
-    }
+        }
+    }));
 
     tools
 }
@@ -245,16 +242,12 @@ async fn manage_profile_patch(args: &Value) -> Result<Value, String> {
     }
     let url = args.get("url").and_then(|v| v.as_str());
     if let Some(u) = url {
-        require_high_risk("patch_profile_url")?;
         let (_, is_private) = crate::utils::resolve::scheme::validate_subscription_url(u).map_err(|e| e.to_string())?;
         if is_private {
             return Err("Refusing private/loopback URL in profile patch".to_owned());
         }
     }
     let option = parse_optional_prf_option(args)?;
-    if option.as_ref().and_then(|o| o.script.as_ref()).is_some() {
-        require_high_risk("patch_profile_script_association")?;
-    }
     let patch = cmd::ProfilePatch {
         name: args.get("name").and_then(|v| v.as_str()).map(Into::into),
         desc: args.get("desc").and_then(|v| v.as_str()).map(Into::into),
@@ -311,8 +304,11 @@ pub async fn read_profile_file(args: Value) -> Result<Value, String> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| "missing uid".to_owned())?;
     let content = cmd::read_profile_file(uid.to_owned()).await.map_err(|e| e.detail)?;
+    // Compute the digest on the raw content so optimistic locking stays exact,
+    // but return redacted content to avoid leaking secrets.
     let sha256 = sha256_hex(&content);
-    Ok(json!({ "uid": uid, "sha256": sha256, "content": content }))
+    let redacted = crate::mcp::redact::redact_profile_content(&content);
+    Ok(json!({ "uid": uid, "sha256": sha256, "content": redacted, "redacted": true }))
 }
 
 async fn save_profile_common(
@@ -378,7 +374,6 @@ pub async fn save_profile_file(args: Value) -> Result<Value, String> {
 }
 
 pub async fn save_script_file(args: Value) -> Result<Value, String> {
-    require_high_risk("clash_save_script_file")?;
     let uid = args
         .get("uid")
         .and_then(|v| v.as_str())
@@ -392,7 +387,6 @@ pub async fn save_script_file(args: Value) -> Result<Value, String> {
 }
 
 pub async fn import_profile_url(args: Value) -> Result<Value, String> {
-    require_high_risk("clash_import_profile_url")?;
     let url = args
         .get("url")
         .and_then(|v| v.as_str())

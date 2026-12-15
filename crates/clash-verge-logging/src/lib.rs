@@ -139,6 +139,13 @@ const ROTATE_NAMING: Naming = Naming::TimestampsCustomFormat {
     format: "%Y-%m-%d_%H-%M-%S",
 };
 
+/// Shared retention bounds for log rotation, kept in sync with the app-level
+/// clamping in `src-tauri/src/config/bounds.rs`.
+const LOG_MAX_SIZE_KB_MIN: u64 = 16;
+const LOG_MAX_SIZE_KB_MAX: u64 = 102_400;
+const LOG_MAX_COUNT_MIN: usize = 1;
+const LOG_MAX_COUNT_MAX: usize = 64;
+
 /// Directories and limits supplied by the embedder; the crate owns no path logic.
 pub struct LoggerConfig {
     pub level: LevelFilter,
@@ -224,14 +231,26 @@ impl Logger {
     fn store_config(&self, cfg: &LoggerConfig) {
         self.log_dir.set(cfg.log_dir.clone()).ok();
         self.sidecar_log_dir.set(cfg.sidecar_log_dir.clone()).ok();
-        self.log_max_size.store(cfg.max_size_kb, Ordering::SeqCst);
-        self.log_max_count.store(cfg.max_count, Ordering::SeqCst);
+        self.log_max_size.store(
+            cfg.max_size_kb.clamp(LOG_MAX_SIZE_KB_MIN, LOG_MAX_SIZE_KB_MAX),
+            Ordering::SeqCst,
+        );
+        self.log_max_count.store(
+            cfg.max_count.clamp(LOG_MAX_COUNT_MIN, LOG_MAX_COUNT_MAX),
+            Ordering::SeqCst,
+        );
     }
 
     fn generate_file_log_writer(&self) -> Result<FileLogWriterBuilder> {
         let log_dir = self.log_dir.get().cloned().unwrap_or_default();
-        let log_max_size = self.log_max_size.load(Ordering::SeqCst).max(1);
-        let log_max_count = self.log_max_count.load(Ordering::SeqCst);
+        let log_max_size = self
+            .log_max_size
+            .load(Ordering::SeqCst)
+            .clamp(LOG_MAX_SIZE_KB_MIN, LOG_MAX_SIZE_KB_MAX);
+        let log_max_count = self
+            .log_max_count
+            .load(Ordering::SeqCst)
+            .clamp(LOG_MAX_COUNT_MIN, LOG_MAX_COUNT_MAX);
         let flwb = FileLogWriter::builder(FileSpec::default().directory(log_dir).basename(""))
             .format(tracing_estuary::file_format_with_level)
             .write_mode(flexi_logger::WriteMode::BufferAndFlushWith(
@@ -269,8 +288,14 @@ impl Logger {
 
     fn generate_sidecar_builder(&self) -> FileLogWriterBuilder {
         let sidecar_log_dir = self.sidecar_log_dir.get().cloned().unwrap_or_default();
-        let log_max_size = self.log_max_size.load(Ordering::SeqCst).max(1);
-        let log_max_count = self.log_max_count.load(Ordering::SeqCst);
+        let log_max_size = self
+            .log_max_size
+            .load(Ordering::SeqCst)
+            .clamp(LOG_MAX_SIZE_KB_MIN, LOG_MAX_SIZE_KB_MAX);
+        let log_max_count = self
+            .log_max_count
+            .load(Ordering::SeqCst)
+            .clamp(LOG_MAX_COUNT_MIN, LOG_MAX_COUNT_MAX);
         FileLogWriter::builder(
             FileSpec::default()
                 .directory(sidecar_log_dir)
@@ -322,8 +347,14 @@ impl Logger {
 
     /// Rebuilds both file writers with the new limits.
     pub fn update_log_config(&self, log_max_size: u64, log_max_count: usize) -> Result<()> {
-        self.log_max_size.store(log_max_size, Ordering::SeqCst);
-        self.log_max_count.store(log_max_count, Ordering::SeqCst);
+        self.log_max_size.store(
+            log_max_size.clamp(LOG_MAX_SIZE_KB_MIN, LOG_MAX_SIZE_KB_MAX),
+            Ordering::SeqCst,
+        );
+        self.log_max_count.store(
+            log_max_count.clamp(LOG_MAX_COUNT_MIN, LOG_MAX_COUNT_MAX),
+            Ordering::SeqCst,
+        );
         if let Some(pipeline) = self.pipeline.get() {
             let log_file_writer = self.generate_file_log_writer()?;
             if let Some(sink) = pipeline.sink.as_ref() {

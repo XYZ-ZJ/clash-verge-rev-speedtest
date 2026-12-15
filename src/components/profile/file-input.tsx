@@ -1,6 +1,6 @@
 import { Box, Button, Typography } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 interface Props {
@@ -12,11 +12,11 @@ export const FileInput = (props: Props) => {
 
   const { t } = useTranslation()
   // file input
-  const inputRef = useRef<any>(undefined)
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const [loading, setLoading] = useState(false)
   const [fileName, setFileName] = useState('')
 
-  const onFileInput = useLockFn(async (e: any) => {
+  const onFileInput = useLockFn(async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] as File
 
     if (!file) return

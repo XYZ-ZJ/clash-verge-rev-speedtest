@@ -152,7 +152,7 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
       )
       setOpen(false)
       showNotice.success('settings.modals.tun.messages.applied')
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err)
     }
   })

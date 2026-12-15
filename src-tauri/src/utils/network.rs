@@ -387,3 +387,157 @@ impl NetworkManager {
         .await
     }
 }
+
+/// Returns `true` when an IP address is loopback, private, link-local, or
+/// otherwise unsuitable for direct public-network access (shared SSRF guard).
+pub(crate) fn is_disallowed_public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                // CGNAT 100.64.0.0/10
+                || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 0b0100_0000)
+                // Benchmarking 198.18.0.0/15
+                || (octets[0] == 198 && (octets[1] & 0xfe) == 18)
+                // Reserved for future use 240.0.0.0/4
+                || octets[0] >= 240
+        }
+        std::net::IpAddr::V6(v6) => {
+            let segments = v6.segments();
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                // Unique local addresses fc00::/7
+                || (segments[0] & 0xfe00) == 0xfc00
+                // Link-local fe80::/10
+                || (segments[0] & 0xffc0) == 0xfe80
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| is_disallowed_public_ip(std::net::IpAddr::V4(v4)))
+                || v6
+                    .to_ipv4()
+                    .is_some_and(|v4| is_disallowed_public_ip(std::net::IpAddr::V4(v4)))
+        }
+    }
+}
+
+/// Returns `true` when a host string is empty, a local/internal name, or a
+/// literal IP address rejected by [`is_disallowed_public_ip`].
+pub(crate) fn is_disallowed_public_host(host: &str) -> bool {
+    let normalized = host
+        .trim()
+        .trim_end_matches('.')
+        .trim_matches(['[', ']'])
+        .to_ascii_lowercase();
+    if normalized.is_empty()
+        || normalized == "localhost"
+        || normalized.ends_with(".localhost")
+        || normalized.ends_with(".local")
+        || normalized.ends_with(".internal")
+    {
+        return true;
+    }
+    normalized
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(is_disallowed_public_ip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_disallowed_public_host, is_disallowed_public_ip};
+    use std::net::IpAddr;
+
+    fn ip(raw: &str) -> Option<IpAddr> {
+        raw.parse().ok()
+    }
+
+    #[test]
+    fn test_disallowed_public_ip_rejects_local_ranges() {
+        for raw in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.1.1",
+            "0.0.0.0",
+            "224.0.0.1",
+            "255.255.255.255",
+            "192.0.2.1",
+            "100.64.0.1",
+            "100.127.255.255",
+            "198.18.0.1",
+            "198.19.255.255",
+            "240.0.0.1",
+        ] {
+            assert!(
+                ip(raw).is_some_and(is_disallowed_public_ip),
+                "expected {raw} to be disallowed"
+            );
+        }
+    }
+
+    #[test]
+    fn test_disallowed_public_ip_rejects_local_ipv6() {
+        for raw in [
+            "::1",
+            "::",
+            "ff02::1",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "::127.0.0.1",
+        ] {
+            assert!(
+                ip(raw).is_some_and(is_disallowed_public_ip),
+                "expected {raw} to be disallowed"
+            );
+        }
+    }
+
+    #[test]
+    fn test_disallowed_public_ip_allows_public_addresses() {
+        for raw in [
+            "1.1.1.1",
+            "8.8.8.8",
+            "100.63.255.255",
+            "198.17.255.255",
+            "2606:4700:4700::1111",
+        ] {
+            assert!(
+                !ip(raw).is_some_and(is_disallowed_public_ip),
+                "expected {raw} to be allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn test_disallowed_public_host_rejects_local_names() {
+        for host in [
+            "",
+            "localhost",
+            "LOCALHOST.",
+            "app.localhost",
+            "nas.local",
+            "router.internal",
+            "127.0.0.1",
+            "[::1]",
+        ] {
+            assert!(is_disallowed_public_host(host), "expected {host} to be disallowed");
+        }
+    }
+
+    #[test]
+    fn test_disallowed_public_host_allows_public_names() {
+        for host in ["example.com", "sub.domain.org", "1.1.1.1", "[2606:4700:4700::1111]"] {
+            assert!(!is_disallowed_public_host(host), "expected {host} to be allowed");
+        }
+    }
+}

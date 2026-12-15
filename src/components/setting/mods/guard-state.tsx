@@ -1,7 +1,8 @@
 import {
+  type ChangeEvent,
   createElement,
   isValidElement,
-  ReactNode,
+  type ReactNode,
   useEffect,
   useRef,
 } from 'react'
@@ -14,7 +15,7 @@ interface Props<Value> {
   onChangeProps?: string
   waitTime?: number
   onChange?: (value: Value) => void
-  onFormat?: (...args: any[]) => Value
+  onFormat?: (event: ChangeEvent<HTMLInputElement>, checked: boolean) => Value
   onGuard?: (value: Value, oldValue: Value) => Promise<void>
   onCatch?: (error: Error) => void
   children: ReactNode
@@ -51,17 +52,20 @@ export function GuardState<T>(props: Props<T>) {
   }, [])
 
   if (!isValidElement(children)) {
-    return children as any
+    return children
   }
 
-  const childProps = { ...(children.props as Record<string, any>) }
+  const childProps = { ...(children.props as Record<string, unknown>) }
 
   childProps[valueProps] = value
-  childProps[onChangeProps] = async (...args: any[]) => {
+  childProps[onChangeProps] = async (
+    event: ChangeEvent<HTMLInputElement>,
+    checked: boolean,
+  ) => {
     if (waitTime <= 0 && lockRef.current) return
 
     try {
-      const newValue = onFormat ? onFormat(...args) : (args[0] as T)
+      const newValue = onFormat ? onFormat(event, checked) : (event as T)
       onChange(newValue)
 
       const now = Date.now()
@@ -90,23 +94,23 @@ export function GuardState<T>(props: Props<T>) {
           lockRef.current = true
           try {
             await onGuard(newValue, saveRef.current!)
-          } catch (err: any) {
+          } catch (err) {
             if (mountedRef.current) {
               onChange(saveRef.current!)
-              onCatch(err)
+              onCatch(err as Error)
             }
           } finally {
             lockRef.current = false
           }
         }, waitTime)
       }
-    } catch (err: any) {
+    } catch (err) {
       onChange(saveRef.current!)
-      onCatch(err)
+      onCatch(err as Error)
       lockRef.current = false
     }
   }
   const { children: nestedChildren, ...restProps } = childProps
 
-  return createElement(children.type, restProps, nestedChildren)
+  return createElement(children.type, restProps, nestedChildren as ReactNode)
 }

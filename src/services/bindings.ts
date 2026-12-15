@@ -113,6 +113,15 @@ export const commands = {
     __TAURI_INVOKE<string | null>('take_service_owner_notice'),
   takeDiscardedKeysNotice: () =>
     __TAURI_INVOKE<string | null>('take_discarded_keys_notice'),
+  /**  Drain pending corrupt-config notices so the frontend can prompt for recovery. */
+  takeCorruptConfigNotices: () =>
+    __TAURI_INVOKE<CorruptConfigNotice[]>('take_corrupt_config_notices'),
+  /**
+   *  Persist fresh defaults for corrupt or missing config files after the user
+   *  confirms recovery, then reload every config draft from disk.
+   */
+  restoreDefaultCorruptConfigs: () =>
+    __TAURI_INVOKE<null>('restore_default_corrupt_configs'),
   getDnsConfigContent: () =>
     __TAURI_INVOKE<string | null>('get_dns_config_content'),
   validateDnsConfig: () =>
@@ -185,23 +194,84 @@ export const commands = {
     __TAURI_INVOKE<null>('restore_webdav_backup', { filename }),
   getUnlockItems: () =>
     __TAURI_INVOKE<UnlockItem_Serialize[]>('get_unlock_items'),
-  checkMediaUnlock: (onComplete: Channel<UnlockItem_Deserialize>) =>
+  checkMediaUnlock: (
+    onComplete: Channel<UnlockItem_Deserialize>,
+    forceRefresh: boolean | null,
+  ) =>
     __TAURI_INVOKE<UnlockItem_Serialize[]>('check_media_unlock', {
       onComplete,
+      forceRefresh,
     }),
   checkMediaUnlockItem: (name: string) =>
     __TAURI_INVOKE<UnlockItem_Serialize>('check_media_unlock_item', { name }),
-  getMcpStatus: () => __TAURI_INVOKE<McpRuntimeStatus>('get_mcp_status'),
+  getMcpStatus: () =>
+    __TAURI_INVOKE<McpRuntimeStatus_Serialize>('get_mcp_status'),
   regenerateMcpKey: () => __TAURI_INVOKE<string>('regenerate_mcp_key'),
   ensureMcpKey: () => __TAURI_INVOKE<string>('ensure_mcp_key'),
   getMcpOnboardingPrompt: () =>
     __TAURI_INVOKE<McpOnboardingInfo>('get_mcp_onboarding_prompt'),
+  queryIpRisk: (
+    ip: string,
+    enabledSources: RiskSourceId[] | null,
+    forceRefresh: boolean | null,
+  ) =>
+    __TAURI_INVOKE<IpRiskReport_Serialize>('query_ip_risk', {
+      ip,
+      enabledSources,
+      forceRefresh,
+    }),
+  getIpRiskKeyStatus: () =>
+    __TAURI_INVOKE<IpRiskKeyStatus_Serialize[]>('get_ip_risk_key_status'),
+  setIpRiskApiKey: (source: RiskSourceId, key: string) =>
+    __TAURI_INVOKE<null>('set_ip_risk_api_key', { source, key }),
+  probeEgressEndpoints: (forceRefresh: boolean | null) =>
+    __TAURI_INVOKE<BackendEgressProbe_Serialize>('probe_egress_endpoints', {
+      forceRefresh,
+    }),
+  getCardIpInfo: (forceRefresh: boolean | null) =>
+    __TAURI_INVOKE<CardIpInfo_Serialize>('get_card_ip_info', { forceRefresh }),
 }
 
 /* Types */
 export type AutoProxy = {
   enable: boolean
   url: string
+}
+
+export type BackendEgressProbe =
+  | BackendEgressProbe_Serialize
+  | BackendEgressProbe_Deserialize
+
+export type BackendEgressProbe_Deserialize = {
+  direct_v4?: EgressEndpointInfo_Deserialize | null
+  direct_v6?: EgressEndpointInfo_Deserialize | null
+  proxy_v4?: EgressEndpointInfo_Deserialize | null
+  proxy_v6?: EgressEndpointInfo_Deserialize | null
+  clash_mode?: string | null
+  mixed_port: number
+  timestamp_ms: number
+}
+
+export type BackendEgressProbe_Serialize = {
+  direct_v4: EgressEndpointInfo_Serialize | null
+  direct_v6: EgressEndpointInfo_Serialize | null
+  proxy_v4: EgressEndpointInfo_Serialize | null
+  proxy_v6: EgressEndpointInfo_Serialize | null
+  clash_mode: string | null
+  mixed_port: number
+  timestamp_ms: number
+}
+
+export type CardIpInfo = CardIpInfo_Serialize | CardIpInfo_Deserialize
+
+export type CardIpInfo_Deserialize = {
+  probe: BackendEgressProbe_Deserialize
+  from_cache: boolean
+}
+
+export type CardIpInfo_Serialize = {
+  probe: BackendEgressProbe_Serialize
+  from_cache: boolean
 }
 
 export type ClashInfo = ClashInfo_Serialize | ClashInfo_Deserialize
@@ -263,6 +333,13 @@ export type CoreUpgradeReport = {
   upgraded: boolean
 }
 
+/**  A pending notice describing one corrupt config file and its backup. */
+export type CorruptConfigNotice = {
+  file: string
+  backupPath: string
+  error: string
+}
+
 export type DelayHistory = {
   time: string
   delay: number
@@ -306,6 +383,42 @@ export type DownloadEvent_Serialize =
       }
     }
   | { event: 'Finished' }
+
+export type EgressEndpointInfo =
+  | EgressEndpointInfo_Serialize
+  | EgressEndpointInfo_Deserialize
+
+export type EgressEndpointInfo_Deserialize = {
+  ip: string
+  version: IpVersion
+  country_code?: string | null
+  city?: string | null
+  timezone?: string | null
+  /**  Full country name when the endpoint reports one. */
+  country?: string | null
+  /**  ISP / organization name when the endpoint reports one. */
+  isp?: string | null
+  /**  Cleanly formatted ASN, e.g. `"AS4134"`; `None` when unavailable. */
+  asn?: string | null
+  /**  The probe endpoint that produced this result. */
+  source_url: string
+}
+
+export type EgressEndpointInfo_Serialize = {
+  ip: string
+  version: IpVersion
+  country_code: string | null
+  city: string | null
+  timezone: string | null
+  /**  Full country name when the endpoint reports one. */
+  country: string | null
+  /**  ISP / organization name when the endpoint reports one. */
+  isp: string | null
+  /**  Cleanly formatted ASN, e.g. `"AS4134"`; `None` when unavailable. */
+  asn: string | null
+  /**  The probe endpoint that produced this result. */
+  source_url: string
+}
 
 /**  Operation associated with a pending failure. */
 export type FailedOperation =
@@ -600,6 +713,101 @@ export type IpAddress = {
   ip: string
 }
 
+export type IpRiskKeyStatus =
+  | IpRiskKeyStatus_Serialize
+  | IpRiskKeyStatus_Deserialize
+
+export type IpRiskKeyStatus_Deserialize = {
+  source: RiskSourceId
+  configured: boolean
+  /**  Masked key for display, e.g. `"abcd****7890"`; `None` when unconfigured. */
+  masked?: string | null
+}
+
+export type IpRiskKeyStatus_Serialize = {
+  source: RiskSourceId
+  configured: boolean
+  /**  Masked key for display, e.g. `"abcd****7890"`; `None` when unconfigured. */
+  masked: string | null
+}
+
+export type IpRiskReport = IpRiskReport_Serialize | IpRiskReport_Deserialize
+
+export type IpRiskReport_Deserialize = {
+  ip: string
+  sources: IpRiskSourceResult_Deserialize[]
+  headline_level: RiskLevel
+  high_disagreement: boolean
+  returned_count: number
+  enabled_count: number
+  from_cache: boolean
+  aggregator_unreachable: boolean
+  fetched_at_ms: number
+}
+
+export type IpRiskReport_Serialize = {
+  ip: string
+  sources: IpRiskSourceResult_Serialize[]
+  headline_level: RiskLevel
+  high_disagreement: boolean
+  returned_count: number
+  enabled_count: number
+  from_cache: boolean
+  aggregator_unreachable: boolean
+  fetched_at_ms: number
+}
+
+export type IpRiskSourceResult =
+  | IpRiskSourceResult_Serialize
+  | IpRiskSourceResult_Deserialize
+
+export type IpRiskSourceResult_Deserialize = {
+  source: RiskSourceId
+  origin: RiskOrigin
+  status: RiskSourceFetchStatus
+  level: RiskLevel
+  /**
+   *  Native score in the source's own scale; `None` when the source has no
+   *  numeric score (e.g. DB-IP threat labels).
+   */
+  native_score?: number | null
+  /**  Native display string, e.g. `"75% (12 reports)"` or `"high"`. */
+  native_display?: string | null
+  flags: RiskFlags_Deserialize
+  usage_type?: IpUsageType | null
+  /**  Failure reason or extra context when the source did not return `Ok`. */
+  detail?: string | null
+}
+
+export type IpRiskSourceResult_Serialize = {
+  source: RiskSourceId
+  origin: RiskOrigin
+  status: RiskSourceFetchStatus
+  level: RiskLevel
+  /**
+   *  Native score in the source's own scale; `None` when the source has no
+   *  numeric score (e.g. DB-IP threat labels).
+   */
+  native_score: number | null
+  /**  Native display string, e.g. `"75% (12 reports)"` or `"high"`. */
+  native_display: string | null
+  flags: RiskFlags_Serialize
+  usage_type: IpUsageType | null
+  /**  Failure reason or extra context when the source did not return `Ok`. */
+  detail: string | null
+}
+
+export type IpUsageType =
+  | 'residential'
+  | 'datacenter'
+  | 'mobile'
+  | 'business'
+  | 'education'
+  | 'government'
+  | 'unknown'
+
+export type IpVersion = 'v4' | 'v6'
+
 export type JsonValue =
   | null
   | boolean
@@ -644,13 +852,29 @@ export type McpOnboardingInfo = {
   prompt: string
 }
 
-export type McpRuntimeStatus = {
+export type McpRuntimeStatus =
+  | McpRuntimeStatus_Serialize
+  | McpRuntimeStatus_Deserialize
+
+export type McpRuntimeStatus_Deserialize = {
   running: boolean
   port: number
   url: string
   authMode: string
   allowHighRisk: boolean
   bridgeDiscovery: boolean
+  maskedToken?: string | null
+  recentAudits: McpAuditEntry[]
+}
+
+export type McpRuntimeStatus_Serialize = {
+  running: boolean
+  port: number
+  url: string
+  authMode: string
+  allowHighRisk: boolean
+  bridgeDiscovery: boolean
+  maskedToken: string | null
   recentAudits: McpAuditEntry[]
 }
 
@@ -1057,6 +1281,55 @@ export type ProxyViewV1_Serialize = {
   providers: ProxyProviderView_Serialize[]
 }
 
+/**
+ *  Risk factor matrix cells; `None` means the source does not report the field
+ *  and the UI must render an em dash instead of guessing.
+ */
+export type RiskFlags = RiskFlags_Serialize | RiskFlags_Deserialize
+
+/**
+ *  Risk factor matrix cells; `None` means the source does not report the field
+ *  and the UI must render an em dash instead of guessing.
+ */
+export type RiskFlags_Deserialize = {
+  proxy?: boolean | null
+  vpn?: boolean | null
+  tor?: boolean | null
+  datacenter?: boolean | null
+  abuser?: boolean | null
+  robot?: boolean | null
+}
+
+/**
+ *  Risk factor matrix cells; `None` means the source does not report the field
+ *  and the UI must render an em dash instead of guessing.
+ */
+export type RiskFlags_Serialize = {
+  proxy: boolean | null
+  vpn: boolean | null
+  tor: boolean | null
+  datacenter: boolean | null
+  abuser: boolean | null
+  robot: boolean | null
+}
+
+export type RiskLevel = 'unknown' | 'low' | 'medium' | 'high' | 'critical'
+
+export type RiskOrigin =
+  /**  Fetched via the IP.Check.Place aggregator. */
+  | 'aggregator'
+  /**  Fetched directly from the official API with a user-supplied key. */
+  | 'official_direct'
+
+export type RiskSourceFetchStatus = 'ok' | 'timeout' | 'rate_limited' | 'error'
+
+export type RiskSourceId =
+  | 'ip2location'
+  | 'scamalytics'
+  | 'ipapi'
+  | 'abuseipdb'
+  | 'dbip'
+
 export type RunStateView = RunStateView_Serialize | RunStateView_Deserialize
 
 export type RunStateView_Deserialize = {
@@ -1185,6 +1458,11 @@ export type UnlockItem_Deserialize = {
   status: string
   region?: string | null
   check_time?: string | null
+  state?: UnlockState
+  reason?: string | null
+  unlock_type?: UnlockType
+  experimental?: boolean
+  ip_stack?: string | null
 }
 
 export type UnlockItem_Serialize = {
@@ -1192,7 +1470,28 @@ export type UnlockItem_Serialize = {
   status: string
   region: string | null
   check_time: string | null
+  state: UnlockState
+  reason: string | null
+  unlock_type: UnlockType
+  experimental: boolean
+  ip_stack: string | null
 }
+
+/**
+ *  Structured unlock state; `status` is kept for backward compatibility with
+ *  older payloads and UI label maps.
+ */
+export type UnlockState =
+  | 'pending'
+  | 'unlocked'
+  | 'blocked'
+  | 'ipv4_only'
+  | 'restricted'
+  | 'failed'
+  | 'unknown'
+
+/**  How the unlock was achieved; never claim certainty, hence "Suspected". */
+export type UnlockType = 'native' | 'suspected_dns' | 'unknown'
 
 export type ValidationErrorKind =
   | 'fileMissing'

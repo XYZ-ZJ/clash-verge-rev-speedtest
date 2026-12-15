@@ -50,12 +50,32 @@
       "actions": {
         "testing": "Wird getestet..."
       },
+      "badges": {
+        "experimental": "Experimental"
+      },
       "empty": "Keine Entsperrungstests vorhanden",
       "messages": {
         "detectionFailedWithName": "Erkennung für {{name}} fehlgeschlagen",
         "detectionTimeout": "Erkennung fehlgeschlagen oder Zeitüberschreitung"
       },
-      "title": "Entsperrungstest"
+      "notices": {
+        "splitRouting": "Probes use the active proxy port; results may differ from rule-routed service exits."
+      },
+      "states": {
+        "pending": "Pending",
+        "unlocked": "Unlocked",
+        "blocked": "Blocked",
+        "ipv4Only": "IPv4 Only",
+        "restricted": "Restricted",
+        "failed": "Failed",
+        "unknown": "Unknown"
+      },
+      "title": "Entsperrungstest",
+      "types": {
+        "native": "Native",
+        "suspectedDns": "Suspected DNS",
+        "unknown": "Unknown"
+      }
     }
   }
 }

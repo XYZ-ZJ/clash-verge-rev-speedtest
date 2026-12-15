@@ -57,6 +57,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::take_service_repair_notice,
             cmd::take_service_owner_notice,
             cmd::take_discarded_keys_notice,
+            cmd::take_corrupt_config_notices,
+            cmd::restore_default_corrupt_configs,
             cmd::get_dns_config_content,
             cmd::validate_dns_config,
             cmd::get_clash_logs,
@@ -103,6 +105,11 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::regenerate_mcp_key,
             cmd::ensure_mcp_key,
             cmd::get_mcp_onboarding_prompt,
+            cmd::query_ip_risk,
+            cmd::get_ip_risk_key_status,
+            cmd::set_ip_risk_api_key,
+            cmd::probe_egress_endpoints,
+            cmd::get_card_ip_info,
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .dangerously_cast_bigints_to_number()

@@ -114,7 +114,7 @@ export function WebUIViewer({ ref }: { ref?: Ref<DialogRef> }) {
       }
 
       await openExternalUrl(url)
-    } catch (e: any) {
+    } catch (e: unknown) {
       showNotice.error('settings.modals.webUI.errors.openFailed', e)
     }
   })

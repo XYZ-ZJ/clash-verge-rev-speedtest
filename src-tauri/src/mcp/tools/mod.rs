@@ -1,4 +1,5 @@
 pub mod control;
+pub mod patch;
 pub mod profile;
 pub mod settings;
 pub mod status;
@@ -21,24 +22,27 @@ pub fn tool_err(message: impl Into<String>) -> Value {
     })
 }
 
-pub fn require_high_risk(action_name: &str) -> Result<(), String> {
-    if super::current_policy().allow_high_risk {
-        Ok(())
-    } else {
-        Err(format!(
-            "High-risk operation '{action_name}' is disabled. Enable 'Allow high-risk MCP operations' in Clash Verge Settings first."
-        ))
-    }
-}
-
-pub fn list_tools() -> Vec<Value> {
-    let allow_high_risk = super::current_policy().allow_high_risk;
+/// All registered tool definitions, regardless of the current policy.
+pub fn all_tool_definitions() -> Vec<Value> {
     let mut all = Vec::new();
     all.extend(status::definitions());
     all.extend(control::definitions());
-    all.extend(profile::definitions(allow_high_risk));
-    all.extend(settings::definitions(allow_high_risk));
+    all.extend(profile::definitions());
+    all.extend(settings::definitions());
     all
+}
+
+/// Tool definitions permitted under the current runtime policy.
+pub fn list_tools() -> Vec<Value> {
+    let policy = super::current_policy();
+    all_tool_definitions()
+        .into_iter()
+        .filter(|def| {
+            def.get("name")
+                .and_then(|v| v.as_str())
+                .is_some_and(|name| super::permissions::is_tool_permitted(name, &policy))
+        })
+        .collect()
 }
 
 async fn dispatch_status_or_control(name: &str, args: Value) -> Option<Result<Value, String>> {
@@ -90,6 +94,12 @@ async fn dispatch_profile_or_settings(name: &str, args: Value) -> Option<Result<
 }
 
 pub async fn call_tool(name: &str, args: Value) -> Value {
+    // Enforce permission tiers centrally before dispatching to any tool.
+    if let Err(err) = super::permissions::check_tool_permission(name, &super::current_policy()) {
+        super::record_audit(name, false, 0, err.clone());
+        return tool_err(err);
+    }
+
     let started = Instant::now();
     let result = if let Some(res) = dispatch_status_or_control(name, args.clone()).await {
         res

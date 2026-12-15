@@ -222,6 +222,7 @@ impl Timer {
                 && option.allow_auto_update.unwrap_or(true)
                 && interval > 0
             {
+                let interval = crate::config::clamp_update_interval_minutes(interval);
                 new_map.insert(uid.clone(), TaskSchedule::new(interval, item.updated, now));
             }
         }
@@ -453,7 +454,9 @@ impl Timer {
         let updated = profile.updated.unwrap_or(0) as i64;
 
         if updated > 0 {
-            Some(updated + (task_interval as i64 * 60))
+            // Saturating arithmetic keeps absurd intervals from overflowing i64.
+            let interval_secs = i64::try_from(task_interval).unwrap_or(i64::MAX).saturating_mul(60);
+            Some(updated.saturating_add(interval_secs))
         } else {
             None
         }

@@ -85,7 +85,11 @@ export const ProfileMore = (props: Props) => {
     Script: 'profiles.components.more.chips.script',
   }
 
-  const itemMenu = [
+  const itemMenu: {
+    label: string
+    handler: () => void
+    show?: boolean
+  }[] = [
     { label: 'profiles.components.menu.editFile', handler: onEditFile },
     { label: 'profiles.components.menu.openFile', handler: onOpenFile },
   ]
@@ -196,7 +200,7 @@ export const ProfileMore = (props: Props) => {
         }}
       >
         {itemMenu
-          .filter((item: any) => item.show !== false)
+          .filter((item) => item.show !== false)
           .map((item) => (
             <MenuItem
               key={item.label}

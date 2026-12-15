@@ -129,18 +129,107 @@ pub struct SpeedTestResult {
 
 static SPEEDTEST_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn parse_server_timing_dur(header_val: &str) -> Option<f64> {
-    for part in header_val.split(',') {
-        let part = part.trim();
-        if let Some(idx) = part.find("dur=") {
-            let val_str = &part[idx + 4..];
-            let end_idx = val_str.find(';').unwrap_or(val_str.len());
-            if let Ok(dur) = val_str[..end_idx].trim().parse::<f64>() {
-                return Some(dur);
+const SPEEDTEST_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const FAST_COM_DISCOVERY_URL: &str =
+    "https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=5";
+const OOKLA_SERVERS_URL: &str = "https://www.speedtest.net/api/js/servers?engine=js&limit=8&https_functional=true";
+const OOKLA_REFERER: &str = "https://www.speedtest.net/";
+const OOKLA_ORIGIN: &str = "https://www.speedtest.net";
+const HETZNER_TEST_URL: &str = "https://ash-speed.hetzner.com/100MB.bin";
+const CLOUDFLARE_UPLOAD_URL: &str = "https://speed.cloudflare.com/__up";
+
+#[derive(Clone)]
+enum SpeedTestProvider {
+    FastCom {
+        targets: Vec<String>,
+        location: Option<String>,
+    },
+    Ookla {
+        hosts: Vec<String>,
+        location: Option<String>,
+    },
+    Hetzner {
+        location: Option<String>,
+    },
+}
+
+impl SpeedTestProvider {
+    fn location(&self) -> Option<&str> {
+        match self {
+            Self::FastCom { location, .. } | Self::Ookla { location, .. } | Self::Hetzner { location } => {
+                location.as_deref()
             }
         }
     }
-    None
+
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::FastCom { .. } => "fast.com",
+            Self::Ookla { .. } => "speedtest.net",
+            Self::Hetzner { .. } => "hetzner",
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct FastLocation {
+    city: Option<String>,
+    country: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct FastClientInfo {
+    location: Option<FastLocation>,
+}
+
+#[derive(serde::Deserialize)]
+struct FastTarget {
+    url: String,
+    location: Option<FastLocation>,
+}
+
+#[derive(serde::Deserialize)]
+struct FastApiResponse {
+    client: Option<FastClientInfo>,
+    targets: Vec<FastTarget>,
+}
+
+#[derive(serde::Deserialize)]
+struct OoklaServer {
+    host: String,
+    name: Option<String>,
+    cc: Option<String>,
+    country: Option<String>,
+}
+
+fn format_location(city: Option<&str>, country: Option<&str>) -> Option<String> {
+    let city = city.map(str::trim).filter(|s| !s.is_empty());
+    let country = country.map(str::trim).filter(|s| !s.is_empty());
+    match (city, country) {
+        (Some(c), Some(co)) => {
+            if c.to_ascii_lowercase().ends_with(&co.to_ascii_lowercase()) {
+                Some(c.to_string())
+            } else {
+                Some(format!("{c}, {co}"))
+            }
+        }
+        (Some(c), None) => Some(c.to_string()),
+        (None, Some(co)) => Some(co.to_string()),
+        (None, None) => None,
+    }
+}
+
+fn fast_probe_url(target_url: &str) -> String {
+    if let Some(idx) = target_url.find("/speedtest?") {
+        let mut out = String::with_capacity(target_url.len() + 10);
+        out.push_str(&target_url[..idx]);
+        out.push_str("/speedtest/range/0-0?");
+        out.push_str(&target_url[idx + "/speedtest?".len()..]);
+        out
+    } else {
+        target_url.to_string()
+    }
 }
 
 fn calculate_median(samples: &[u32]) -> Option<u32> {
@@ -202,8 +291,6 @@ fn calculate_steady_speed(samples: &[(f64, u64)], warmup_ratio: f64) -> f64 {
     }
 }
 
-// Compute throughput strictly between byte-completion timestamps so in-flight
-// uploads aborted at the deadline do not inflate the time denominator.
 fn calculate_steady_speed_discrete(steps: &[(f64, u64)]) -> f64 {
     let Some(&(t_last, b_last)) = steps.last() else {
         return 0.0;
@@ -280,28 +367,6 @@ fn generate_random_payload_block(size: usize) -> Vec<u8> {
     buf
 }
 
-fn extract_cf_location(headers: &reqwest::header::HeaderMap) -> Option<String> {
-    let city = headers
-        .get("cf-meta-city")
-        .or_else(|| headers.get("city"))
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let country = headers
-        .get("cf-meta-country")
-        .or_else(|| headers.get("country"))
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    match (city, country) {
-        (Some(c), Some(co)) => Some(format!("{c}, {co}")),
-        (Some(c), None) => Some(c.to_string()),
-        (None, Some(co)) => Some(co.to_string()),
-        (None, None) => None,
-    }
-}
-
 fn build_speedtest_client(port: u16, max_idle_per_host: usize) -> CmdResult<reqwest::Client> {
     use std::time::Duration;
 
@@ -315,6 +380,7 @@ fn build_speedtest_client(port: u16, max_idle_per_host: usize) -> CmdResult<reqw
         // multiplexing over a single HTTP/2 connection throttled by static flow-control windows.
         .http1_only()
         .no_gzip()
+        .user_agent(SPEEDTEST_USER_AGENT)
         .tcp_nodelay(true)
         .tcp_keepalive(Duration::from_secs(30))
         .pool_max_idle_per_host(max_idle_per_host)
@@ -327,52 +393,167 @@ fn build_speedtest_client(port: u16, max_idle_per_host: usize) -> CmdResult<reqw
             )
         })
 }
+async fn discover_fast_com(client: &reqwest::Client) -> Option<SpeedTestProvider> {
+    use std::time::Duration;
 
-async fn run_latency_probes(client: &reqwest::Client) -> CmdResult<(u32, f64, Option<String>)> {
+    let resp = tokio::time::timeout(Duration::from_secs(4), client.get(FAST_COM_DISCOVERY_URL).send())
+        .await
+        .ok()?
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let parsed: FastApiResponse = resp.json().await.ok()?;
+    let targets: Vec<String> = parsed
+        .targets
+        .iter()
+        .filter(|t| t.url.starts_with("https://"))
+        .map(|t| t.url.clone())
+        .collect();
+    if targets.is_empty() {
+        return None;
+    }
+
+    let client_loc = parsed
+        .client
+        .as_ref()
+        .and_then(|c| c.location.as_ref())
+        .and_then(|l| format_location(l.city.as_deref(), l.country.as_deref()));
+    let target_loc = parsed
+        .targets
+        .first()
+        .and_then(|t| t.location.as_ref())
+        .and_then(|l| format_location(l.city.as_deref(), l.country.as_deref()));
+
+    Some(SpeedTestProvider::FastCom {
+        targets,
+        location: client_loc.or(target_loc),
+    })
+}
+
+async fn probe_ookla_server(client: &reqwest::Client, server: OoklaServer) -> Option<(u128, OoklaServer)> {
     use std::time::{Duration, Instant};
 
-    let mut location = match tokio::time::timeout(
-        Duration::from_millis(3000),
-        client.get("https://speed.cloudflare.com/__down?bytes=0").send(),
+    let url = format!("https://{}/hello", server.host);
+    let t0 = Instant::now();
+    let resp = tokio::time::timeout(
+        Duration::from_millis(1800),
+        client
+            .get(&url)
+            .header("Referer", OOKLA_REFERER)
+            .header("Origin", OOKLA_ORIGIN)
+            .send(),
     )
     .await
-    {
-        Ok(Ok(resp)) if resp.status().is_success() => {
-            let loc = extract_cf_location(resp.headers());
-            // Drain the empty body so HTTP/1.1 keep-alive returns the connection to the pool.
-            let _ = resp.bytes().await;
-            loc
+    .ok()?
+    .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let _ = resp.bytes().await;
+    Some((t0.elapsed().as_millis(), server))
+}
+
+async fn discover_ookla(client: &reqwest::Client) -> Option<SpeedTestProvider> {
+    use std::time::Duration;
+
+    let resp = tokio::time::timeout(
+        Duration::from_secs(4),
+        client
+            .get(OOKLA_SERVERS_URL)
+            .header("Referer", OOKLA_REFERER)
+            .header("Origin", OOKLA_ORIGIN)
+            .send(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let servers: Vec<OoklaServer> = resp.json().await.ok()?;
+    if servers.is_empty() {
+        return None;
+    }
+
+    let mut join_set = tokio::task::JoinSet::new();
+    for server in servers.into_iter().take(4) {
+        let c = client.clone();
+        join_set.spawn(async move { probe_ookla_server(&c, server).await });
+    }
+
+    let mut healthy = Vec::new();
+    while let Some(res) = join_set.join_next().await {
+        if let Ok(Some(item)) = res {
+            healthy.push(item);
         }
-        _ => None,
-    };
+    }
+    if healthy.is_empty() {
+        return None;
+    }
+    healthy.sort_by_key(|(rtt, _)| *rtt);
+
+    let location = healthy
+        .first()
+        .and_then(|(_, s)| format_location(s.name.as_deref(), s.cc.as_deref().or(s.country.as_deref())));
+    let hosts: Vec<String> = healthy.into_iter().take(3).map(|(_, s)| s.host).collect();
+
+    Some(SpeedTestProvider::Ookla { hosts, location })
+}
+
+fn hetzner_provider() -> SpeedTestProvider {
+    SpeedTestProvider::Hetzner {
+        location: Some("Ashburn, US".to_string()),
+    }
+}
+
+fn build_probe_request(client: &reqwest::Client, provider: &SpeedTestProvider, seq: usize) -> reqwest::RequestBuilder {
+    match provider {
+        SpeedTestProvider::FastCom { targets, .. } => {
+            let url = fast_probe_url(&targets[0]);
+            client.get(url).header("Range", "bytes=0-0")
+        }
+        SpeedTestProvider::Ookla { hosts, .. } => {
+            let url = format!("https://{}/speedtest/latency.txt?nocache={seq}", hosts[0]);
+            client
+                .get(url)
+                .header("Referer", OOKLA_REFERER)
+                .header("Origin", OOKLA_ORIGIN)
+        }
+        SpeedTestProvider::Hetzner { .. } => client.get(HETZNER_TEST_URL).header("Range", "bytes=0-0"),
+    }
+}
+
+async fn run_latency_probes(client: &reqwest::Client, provider: &SpeedTestProvider) -> CmdResult<(u32, f64)> {
+    use std::time::{Duration, Instant};
+
+    // Warm up the proxy CONNECT + TLS session before timing RTT probes.
+    if let Ok(Ok(resp)) = tokio::time::timeout(
+        Duration::from_millis(3000),
+        build_probe_request(client, provider, 0).send(),
+    )
+    .await
+        && resp.status().is_success()
+    {
+        let _ = resp.bytes().await;
+    }
 
     const PROBE_COUNT: usize = 10;
     let mut delays = Vec::with_capacity(PROBE_COUNT);
     let mut failed_probes = 0usize;
 
-    for _ in 0..PROBE_COUNT {
+    for seq in 1..=PROBE_COUNT {
         let t0 = Instant::now();
         let resp = tokio::time::timeout(
             Duration::from_millis(2000),
-            client.get("https://speed.cloudflare.com/__down?bytes=0").send(),
+            build_probe_request(client, provider, seq).send(),
         )
         .await;
 
         match resp {
             Ok(Ok(response)) if response.status().is_success() => {
-                let raw_rtt = t0.elapsed().as_millis() as u32;
-                let dur = response
-                    .headers()
-                    .get("server-timing")
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(parse_server_timing_dur)
-                    .unwrap_or(0.0) as u32;
-                let effective_rtt = raw_rtt.saturating_sub(dur).max(1);
+                let effective_rtt = (t0.elapsed().as_millis() as u32).max(1);
                 delays.push(effective_rtt);
-
-                if location.is_none() {
-                    location = extract_cf_location(response.headers());
-                }
                 let _ = response.bytes().await;
             }
             _ => {
@@ -393,33 +574,82 @@ async fn run_latency_probes(client: &reqwest::Client) -> CmdResult<(u32, f64, Op
     let loss_rate = (failed_probes as f64 / PROBE_COUNT as f64) * 100.0;
     let rounded_loss_rate = (loss_rate * 10.0).round() / 10.0;
 
-    Ok((median_latency, rounded_loss_rate, location))
+    Ok((median_latency, rounded_loss_rate))
+}
+
+async fn select_working_provider(client: &reqwest::Client) -> CmdResult<(SpeedTestProvider, u32, f64)> {
+    if let Some(fast) = discover_fast_com(client).await
+        && let Ok((lat, loss)) = run_latency_probes(client, &fast).await
+    {
+        return Ok((fast, lat, loss));
+    }
+
+    if let Some(ookla) = discover_ookla(client).await
+        && let Ok((lat, loss)) = run_latency_probes(client, &ookla).await
+    {
+        return Ok((ookla, lat, loss));
+    }
+
+    let hetzner = hetzner_provider();
+    let (lat, loss) = run_latency_probes(client, &hetzner).await?;
+    Ok((hetzner, lat, loss))
+}
+fn build_download_request(
+    client: &reqwest::Client,
+    provider: &SpeedTestProvider,
+    stream_id: usize,
+    seq: u32,
+) -> reqwest::RequestBuilder {
+    match provider {
+        SpeedTestProvider::FastCom { targets, .. } => {
+            let url = &targets[stream_id % targets.len()];
+            client.get(url)
+        }
+        SpeedTestProvider::Ookla { hosts, .. } => {
+            let host = &hosts[stream_id % hosts.len()];
+            let url = format!("https://{host}/download?nocache={stream_id}_{seq}&size=25000000");
+            client
+                .get(url)
+                .header("Referer", OOKLA_REFERER)
+                .header("Origin", OOKLA_ORIGIN)
+        }
+        SpeedTestProvider::Hetzner { .. } => client.get(HETZNER_TEST_URL).header("Range", "bytes=0-26214399"),
+    }
 }
 
 async fn download_stream_worker(
     client: reqwest::Client,
+    provider: SpeedTestProvider,
     stream_id: usize,
     total_dl_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
     stop_download: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    rate_limited: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
 
-    const DOWNLOAD_STREAM_BYTES: usize = 25_000_000;
     let mut seq: u32 = 0;
 
     while !stop_download.load(Ordering::Relaxed) {
-        let url = format!("https://speed.cloudflare.com/__down?bytes={DOWNLOAD_STREAM_BYTES}&s={stream_id}&n={seq}");
+        let req = build_download_request(&client, &provider, stream_id, seq);
         seq = seq.wrapping_add(1);
 
-        let resp_res = tokio::time::timeout(Duration::from_secs(8), client.get(&url).send()).await;
-        if let Ok(Ok(mut resp)) = resp_res
-            && resp.status().is_success()
-        {
-            while let Ok(Ok(Some(chunk))) = tokio::time::timeout(Duration::from_secs(3), resp.chunk()).await {
-                total_dl_bytes.fetch_add(chunk.len() as u64, Ordering::Relaxed);
-                if stop_download.load(Ordering::Relaxed) {
-                    break;
+        let resp_res = tokio::time::timeout(Duration::from_secs(8), req.send()).await;
+        if let Ok(Ok(mut resp)) = resp_res {
+            let status = resp.status();
+            if status.is_success() {
+                while let Ok(Ok(Some(chunk))) = tokio::time::timeout(Duration::from_secs(3), resp.chunk()).await {
+                    total_dl_bytes.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                    if stop_download.load(Ordering::Relaxed) {
+                        break;
+                    }
+                }
+            } else {
+                if status.as_u16() == 429 || status.as_u16() == 403 {
+                    rate_limited.store(true, Ordering::Relaxed);
+                }
+                if !stop_download.load(Ordering::Relaxed) {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
                 }
             }
         } else if !stop_download.load(Ordering::Relaxed) {
@@ -430,9 +660,11 @@ async fn download_stream_worker(
 
 fn spawn_download_workers(
     client: &reqwest::Client,
+    provider: &SpeedTestProvider,
     streams: usize,
     total_dl_bytes: &std::sync::Arc<std::sync::atomic::AtomicU64>,
     stop_download: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    rate_limited: &std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
     use std::sync::Arc;
 
@@ -440,9 +672,11 @@ fn spawn_download_workers(
     for stream_id in 0..streams {
         handles.push(tokio::spawn(download_stream_worker(
             client.clone(),
+            provider.clone(),
             stream_id,
             Arc::clone(total_dl_bytes),
             Arc::clone(stop_download),
+            Arc::clone(rate_limited),
         )));
     }
     handles
@@ -450,35 +684,54 @@ fn spawn_download_workers(
 
 async fn run_download_test(
     client: &reqwest::Client,
+    provider: &SpeedTestProvider,
     on_progress: &tauri::ipc::Channel<SpeedTestProgress>,
     median_latency: u32,
     rounded_loss_rate: f64,
     location: Option<&str>,
-) -> f64 {
+) -> Result<f64, ()> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
     const DOWNLOAD_STREAMS: usize = 8;
-    // Cloudflare limits single __down request to 50MB (larger requests return 403 Forbidden).
-    // 25MB per stream across 8 concurrent streams generates an initial 200MB download pool.
     const DOWNLOAD_MIN_SETTLE_BYTES: u64 = 60 * 1024 * 1024;
     const DOWNLOAD_MAX_BYTES: u64 = 180 * 1024 * 1024;
     const DOWNLOAD_MIN_DURATION: Duration = Duration::from_secs(5);
     const DOWNLOAD_FALLBACK_SETTLE_DURATION: Duration = Duration::from_secs(7);
     const DOWNLOAD_MIN_CAP_DURATION: Duration = Duration::from_secs(3);
     const DOWNLOAD_MAX_DURATION: Duration = Duration::from_secs(10);
-    const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(6);
+    const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(4);
 
     let total_dl_bytes = Arc::new(AtomicU64::new(0));
     let stop_download = Arc::new(AtomicBool::new(false));
-    let dl_handles = spawn_download_workers(client, DOWNLOAD_STREAMS, &total_dl_bytes, &stop_download);
+    let rate_limited = Arc::new(AtomicBool::new(false));
+    let dl_handles = spawn_download_workers(
+        client,
+        provider,
+        DOWNLOAD_STREAMS,
+        &total_dl_bytes,
+        &stop_download,
+        &rate_limited,
+    );
 
     // Wait for initial packets to flow so proxy CONNECT + TLS handshakes
     // do not artificially depress initial steady-state throughput.
     let wait_start = Instant::now();
     while total_dl_bytes.load(Ordering::Relaxed) == 0 && wait_start.elapsed() < FIRST_BYTE_TIMEOUT {
+        if rate_limited.load(Ordering::Relaxed) {
+            break;
+        }
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    if total_dl_bytes.load(Ordering::Relaxed) == 0 {
+        stop_download.store(true, Ordering::Relaxed);
+        for h in dl_handles {
+            h.abort();
+            let _ = h.await;
+        }
+        return Err(());
     }
 
     let dl_start = Instant::now();
@@ -531,11 +784,37 @@ async fn run_download_test(
         let _ = h.await;
     }
 
-    calculate_steady_speed(&dl_samples, 0.35)
+    Ok(calculate_steady_speed(&dl_samples, 0.35))
+}
+fn build_upload_request(
+    client: &reqwest::Client,
+    provider: &SpeedTestProvider,
+    stream_id: usize,
+    seq: u32,
+    payload: bytes::Bytes,
+) -> reqwest::RequestBuilder {
+    match provider {
+        SpeedTestProvider::FastCom { targets, .. } => {
+            let url = &targets[stream_id % targets.len()];
+            client.post(url).body(payload)
+        }
+        SpeedTestProvider::Ookla { hosts, .. } => {
+            let host = &hosts[stream_id % hosts.len()];
+            let url = format!("https://{host}/speedtest/upload.php?nocache={stream_id}_{seq}");
+            client
+                .post(url)
+                .header("Referer", OOKLA_REFERER)
+                .header("Origin", OOKLA_ORIGIN)
+                .body(payload)
+        }
+        SpeedTestProvider::Hetzner { .. } => client.post(CLOUDFLARE_UPLOAD_URL).body(payload),
+    }
 }
 
 async fn upload_stream_worker(
     client: reqwest::Client,
+    provider: SpeedTestProvider,
+    stream_id: usize,
     total_ul_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
     stop_upload: std::sync::Arc<std::sync::atomic::AtomicBool>,
     current_ul_chunk: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -544,15 +823,15 @@ async fn upload_stream_worker(
     use std::sync::atomic::Ordering;
     use std::time::Duration;
 
+    let mut seq: u32 = 0;
+
     while !stop_upload.load(Ordering::Relaxed) {
         let chunk_size = current_ul_chunk.load(Ordering::Relaxed).min(random_payload.len());
         let payload = random_payload.slice(..chunk_size);
+        let req = build_upload_request(&client, &provider, stream_id, seq, payload);
+        seq = seq.wrapping_add(1);
 
-        let resp_res = tokio::time::timeout(
-            Duration::from_secs(12),
-            client.post("https://speed.cloudflare.com/__up").body(payload).send(),
-        )
-        .await;
+        let resp_res = tokio::time::timeout(Duration::from_secs(12), req.send()).await;
 
         if let Ok(Ok(resp)) = resp_res
             && resp.status().is_success()
@@ -567,6 +846,7 @@ async fn upload_stream_worker(
 
 fn spawn_upload_workers(
     client: &reqwest::Client,
+    provider: &SpeedTestProvider,
     streams: usize,
     total_ul_bytes: &std::sync::Arc<std::sync::atomic::AtomicU64>,
     stop_upload: &std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -576,9 +856,11 @@ fn spawn_upload_workers(
     use std::sync::Arc;
 
     let mut handles = Vec::with_capacity(streams);
-    for _ in 0..streams {
+    for stream_id in 0..streams {
         handles.push(tokio::spawn(upload_stream_worker(
             client.clone(),
+            provider.clone(),
+            stream_id,
             Arc::clone(total_ul_bytes),
             Arc::clone(stop_upload),
             Arc::clone(current_ul_chunk),
@@ -590,6 +872,7 @@ fn spawn_upload_workers(
 
 async fn run_upload_test(
     client: &reqwest::Client,
+    provider: &SpeedTestProvider,
     on_progress: &tauri::ipc::Channel<SpeedTestProgress>,
     median_latency: u32,
     rounded_loss_rate: f64,
@@ -615,6 +898,7 @@ async fn run_upload_test(
     let random_payload = bytes::Bytes::from(generate_random_payload_block(UPLOAD_MAX_CHUNK));
     let ul_handles = spawn_upload_workers(
         client,
+        provider,
         UPLOAD_STREAMS,
         &total_ul_bytes,
         &stop_upload,
@@ -681,6 +965,72 @@ async fn run_upload_test(
     calculate_steady_speed_discrete(&ul_steps)
 }
 
+async fn run_download_with_fallback(
+    client: &reqwest::Client,
+    initial_provider: SpeedTestProvider,
+    on_progress: &tauri::ipc::Channel<SpeedTestProgress>,
+    median_latency: u32,
+    rounded_loss_rate: f64,
+) -> (SpeedTestProvider, f64) {
+    let loc = initial_provider.location().map(str::to_string);
+    if let Ok(speed) = run_download_test(
+        client,
+        &initial_provider,
+        on_progress,
+        median_latency,
+        rounded_loss_rate,
+        loc.as_deref(),
+    )
+    .await
+    {
+        return (initial_provider, speed);
+    }
+
+    logging!(
+        warn,
+        Type::Cmd,
+        "speedtest download failed on {}, trying fallback provider",
+        initial_provider.name()
+    );
+
+    if !matches!(initial_provider, SpeedTestProvider::Ookla { .. })
+        && let Some(ookla) = discover_ookla(client).await
+    {
+        let ookla_loc = ookla.location().map(str::to_string).or_else(|| loc.clone());
+        if let Ok(speed) = run_download_test(
+            client,
+            &ookla,
+            on_progress,
+            median_latency,
+            rounded_loss_rate,
+            ookla_loc.as_deref(),
+        )
+        .await
+        {
+            return (ookla, speed);
+        }
+    }
+
+    if !matches!(initial_provider, SpeedTestProvider::Hetzner { .. }) {
+        let hetzner = hetzner_provider();
+        let hetzner_loc = loc.or_else(|| hetzner.location().map(str::to_string));
+        if let Ok(speed) = run_download_test(
+            client,
+            &hetzner,
+            on_progress,
+            median_latency,
+            rounded_loss_rate,
+            hetzner_loc.as_deref(),
+        )
+        .await
+        {
+            return (hetzner, speed);
+        }
+    }
+
+    (initial_provider, 0.0)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn test_network_speed(on_progress: tauri::ipc::Channel<SpeedTestProgress>) -> CmdResult<SpeedTestResult> {
@@ -721,7 +1071,7 @@ pub async fn test_network_speed(on_progress: tauri::ipc::Channel<SpeedTestProgre
         error: None,
     });
 
-    let (median_latency, rounded_loss_rate, location) = match run_latency_probes(&dl_client).await {
+    let (provider, median_latency, rounded_loss_rate) = match select_working_provider(&dl_client).await {
         Ok(res) => res,
         Err(err) => {
             let _ = on_progress.send(SpeedTestProgress {
@@ -738,25 +1088,22 @@ pub async fn test_network_speed(on_progress: tauri::ipc::Channel<SpeedTestProgre
         }
     };
 
+    let initial_location = provider.location().map(str::to_string);
     let _ = on_progress.send(SpeedTestProgress {
         stage: "ping".to_string(),
         latency: Some(median_latency),
         loss_rate: Some(rounded_loss_rate),
         download_speed: None,
         upload_speed: None,
-        location: location.clone(),
+        location: initial_location.clone(),
         timestamp: None,
         error: None,
     });
 
-    let final_dl_speed = run_download_test(
-        &dl_client,
-        &on_progress,
-        median_latency,
-        rounded_loss_rate,
-        location.as_deref(),
-    )
-    .await;
+    let (active_provider, final_dl_speed) =
+        run_download_with_fallback(&dl_client, provider, &on_progress, median_latency, rounded_loss_rate).await;
+
+    let location = active_provider.location().map(str::to_string).or(initial_location);
 
     let _ = on_progress.send(SpeedTestProgress {
         stage: "upload_start".to_string(),
@@ -771,8 +1118,15 @@ pub async fn test_network_speed(on_progress: tauri::ipc::Channel<SpeedTestProgre
 
     // Use a fresh client so connections aborted mid-body during download cannot interfere with uploads.
     let ul_client = build_speedtest_client(port, 6)?;
+    let upload_provider = if matches!(active_provider, SpeedTestProvider::Hetzner { .. }) {
+        discover_ookla(&ul_client).await.unwrap_or(active_provider)
+    } else {
+        active_provider
+    };
+
     let final_ul_speed = run_upload_test(
         &ul_client,
+        &upload_provider,
         &on_progress,
         median_latency,
         rounded_loss_rate,

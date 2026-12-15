@@ -173,10 +173,18 @@
           "copyEnvType": "复制环境变量类型",
           "startPage": "启动页面",
           "startupScript": "启动脚本",
+          "ipRiskQuery": "IP 风控查询",
           "themeSetting": "主题设置",
           "layoutSetting": "界面设置",
           "misc": "杂项设置",
           "hotkeySetting": "热键设置"
+        },
+        "ipRiskKeys": {
+          "title": "IP 风控数据源密钥",
+          "dbipHint": "DB-IP 需要配置 BYOK 密钥后才会参与查询",
+          "configured": "已配置",
+          "notConfigured": "未配置",
+          "keyPlaceholder": "API 密钥"
         }
       },
       "advanced": {
@@ -668,6 +676,7 @@
       "fields": {
         "authMode": "鉴权模式",
         "bearerKey": "Bearer 密钥",
+        "maskedToken": "脱敏令牌",
         "localPort": "本地端口 (1024-65535)",
         "onboardingPrompt": "自动生成的接入提示词",
         "auditLog": "最近 MCP 调用审计日志"
@@ -677,7 +686,7 @@
         "bearerToken": "Bearer 密钥"
       },
       "descriptions": {
-        "authMode": "本地免密钥模式强制启用 127.0.0.1 + Host + Origin/Referer + JSON 校验",
+        "authMode": "默认采用 Bearer 密钥鉴权；免密钥模式仅启用 Read 类只读工具，并强制 127.0.0.1 + Host + Origin/Referer + JSON 校验",
         "bearerKey": "已加密保存在私有文件 mcp-secret.json 中",
         "allowHighRisk": "允许 JS 脚本编辑、远程订阅导入、内网/回环探测与本地备份恢复",
         "bridgeDiscovery": "将令牌写入私有文件 mcp-instance.json，供 clash-verge-mcp Bridge 自动读取"
@@ -685,13 +694,22 @@
       "actions": {
         "regenerateKey": "重置密钥",
         "apply": "应用",
-        "copyPrompt": "复制提示词"
+        "copyPrompt": "复制提示词",
+        "copyToken": "复制令牌"
       },
       "notifications": {
         "invalidPort": "MCP 端口必须在 1024 到 65535 之间",
         "portUpdated": "MCP 端口已更新",
         "keyRegenerated": "MCP 密钥已重置",
-        "promptCopied": "已复制 MCP 接入提示词"
+        "promptCopied": "已复制 MCP 接入提示词",
+        "tokenCopied": "MCP 令牌已复制到剪贴板"
+      },
+      "warnings": {
+        "noneMode": "免密钥模式下，本机任意进程可读取配置信息，且仅启用 Read 类工具。"
+      },
+      "confirmNone": {
+        "title": "切换到免密钥模式？",
+        "description": "本机任意进程可读取配置信息，且仅启用 Read 类工具。确定要继续吗？"
       },
       "audit": {
         "ok": "成功",

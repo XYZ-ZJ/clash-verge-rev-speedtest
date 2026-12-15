@@ -64,7 +64,7 @@ interface IConfigData {
     'proxy-server-nameserver'?: string[]
     'direct-nameserver'?: string[]
     'direct-nameserver-follow-policy'?: boolean
-    'nameserver-policy'?: Record<string, any>
+    'nameserver-policy'?: Record<string, unknown>
     'use-hosts'?: boolean
     'use-system-hosts'?: boolean
     'fallback-filter'?: {
@@ -844,7 +844,7 @@ interface IProxyVmessConfig extends IProxyBaseConfig {
   'restls-opts'?: RestlsOptions
   'jls-opts'?: JlsOptions
   'reality-opts'?: RealityOptions
-  'tlsmirror-opts'?: Record<string, any>
+  'tlsmirror-opts'?: Record<string, unknown>
   'mekya-opts'?: MekyaOptions
   'mkcp-opts'?: MkcpOptions
   'http-opts'?: HttpOptions
@@ -943,7 +943,7 @@ interface IProxyHysteria2Config extends IProxyBaseConfig {
   'bbr-profile'?: BbrProfile
   'udp-mtu'?: number
   'handshake-timeout'?: number
-  'realm-opts'?: Record<string, any>
+  'realm-opts'?: Record<string, unknown>
   'initial-stream-receive-window'?: number
   'max-stream-receive-window'?: number
   'initial-connection-receive-window'?: number
@@ -1071,7 +1071,7 @@ interface IProxySnellConfig extends IProxyBaseConfig {
   version?: number
   reuse?: boolean
   mode?: 'default' | 'unshaped' | 'unsafe-raw'
-  'obfs-opts'?: Record<string, any>
+  'obfs-opts'?: Record<string, unknown>
   'client-fingerprint'?: ClientFingerprint
 }
 // trusttunnel

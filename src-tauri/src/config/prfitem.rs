@@ -222,7 +222,9 @@ impl PrfItem {
     ) -> Result<Self> {
         let uid = help::get_uid("L").into();
         let file = format!("{uid}.yaml").into();
-        let update_interval = option.and_then(|o| o.update_interval);
+        let update_interval = option
+            .and_then(|o| o.update_interval)
+            .map(crate::config::clamp_update_interval_minutes);
         let mut merge = option.and_then(|o| o.merge.clone());
         let mut script = option.and_then(|o| o.script.clone());
         let mut rules = option.and_then(|o| o.rules.clone());
@@ -265,8 +267,10 @@ impl PrfItem {
         let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
         let allow_auto_update = Some(allow_auto_update_enabled(option));
         let user_agent = option.and_then(|o| o.user_agent.clone());
-        let update_interval = option.and_then(|o| o.update_interval);
-        let timeout = option.and_then(|o| o.timeout_seconds).unwrap_or(20);
+        let update_interval = option
+            .and_then(|o| o.update_interval)
+            .map(crate::config::clamp_update_interval_minutes);
+        let timeout = crate::config::clamp_profile_timeout_secs(option.and_then(|o| o.timeout_seconds).unwrap_or(20));
         let mut merge = option.and_then(|o| o.merge.clone());
         let mut script = option.and_then(|o| o.script.clone());
         let mut rules = option.and_then(|o| o.rules.clone());
@@ -356,7 +360,9 @@ impl PrfItem {
             Some(val) => Some(val),
             None => match header.get("profile-update-interval") {
                 Some(value) => match value.to_str().unwrap_or("").parse::<u64>() {
-                    Ok(val) => Some(val * 60), // hour -> min
+                    // Saturating multiply guards against overflow on absurd
+                    // header values (hour -> min).
+                    Ok(val) => Some(val.saturating_mul(60)),
                     Err(_) => None,
                 },
                 None => None,
@@ -377,7 +383,18 @@ impl PrfItem {
 
         let data = data.trim_start_matches('\u{feff}');
 
+        // Reject oversized documents before parsing to bound memory usage.
+        if data.len() > crate::config::MAX_PROFILE_YAML_BYTES {
+            bail!(
+                "profile YAML exceeds the {} byte limit (got {} bytes)",
+                crate::config::MAX_PROFILE_YAML_BYTES,
+                data.len()
+            );
+        }
+
         let yaml = serde_yaml_ng::from_str::<Mapping>(data).context("the remote profile data is invalid yaml")?;
+
+        crate::config::validate_profile_yaml_limits(data.len(), &yaml)?;
 
         if !yaml.contains_key("proxies") && !yaml.contains_key("proxy-providers") {
             bail!("profile does not contain `proxies` or `proxy-providers`");

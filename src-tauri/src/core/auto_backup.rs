@@ -21,8 +21,6 @@ use tokio::{
 };
 
 const DEFAULT_INTERVAL_HOURS: u64 = 24;
-const MIN_INTERVAL_HOURS: u64 = 1;
-const MAX_INTERVAL_HOURS: u64 = 168;
 const MIN_BACKUP_INTERVAL_SECS: i64 = 60;
 const AUTO_BACKUP_KEEP: usize = 20;
 const AUTO_MARKER: &str = "-auto-";
@@ -59,8 +57,8 @@ impl AutoBackupSettings {
     fn from_verge(verge: &IVerge) -> Self {
         let interval = verge
             .auto_backup_interval_hours
-            .unwrap_or(DEFAULT_INTERVAL_HOURS)
-            .clamp(MIN_INTERVAL_HOURS, MAX_INTERVAL_HOURS);
+            .map(crate::config::clamp_auto_backup_interval)
+            .unwrap_or(DEFAULT_INTERVAL_HOURS);
 
         Self {
             schedule_enabled: verge.enable_auto_backup_schedule.unwrap_or(false),

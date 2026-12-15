@@ -13,7 +13,7 @@ import {
   useTheme,
 } from '@mui/material'
 import { Channel } from '@tauri-apps/api/core'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EnhancedCard } from '@/components/home/enhanced-card'
@@ -25,6 +25,7 @@ import {
 import { showNotice } from '@/services/notice-service'
 
 const SPEED_TEST_STORAGE_KEY = 'clash-verge-speed-test-result'
+const SPEED_TEST_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 
 interface SpeedCardData {
   latency: number | null
@@ -44,17 +45,56 @@ const EMPTY_RESULT: SpeedCardData = {
   timestamp: null,
 }
 
+const isNullableNumber = (value: unknown) =>
+  value === null || (typeof value === 'number' && Number.isFinite(value))
+const isNullableString = (value: unknown) =>
+  value === null || typeof value === 'string'
+
+const discardSavedResult = () => {
+  try {
+    localStorage.removeItem(SPEED_TEST_STORAGE_KEY)
+  } catch {
+    // Storage may be unavailable (private mode, quota); nothing else to do.
+  }
+}
+
+/** Validates the cached schema and enforces a 24-hour TTL so stale speeds
+ * never resurface after a day without a fresh test. */
 const loadSavedResult = (): SpeedCardData => {
   try {
     const raw = localStorage.getItem(SPEED_TEST_STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as SpeedCardData
-      return { ...EMPTY_RESULT, ...parsed }
+    if (!raw) return EMPTY_RESULT
+
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const savedAtMs = parsed?.savedAtMs
+    if (
+      typeof savedAtMs !== 'number' ||
+      !Number.isFinite(savedAtMs) ||
+      Date.now() - savedAtMs > SPEED_TEST_CACHE_TTL_MS ||
+      !isNullableNumber(parsed.latency) ||
+      !isNullableNumber(parsed.lossRate) ||
+      !isNullableNumber(parsed.downloadSpeed) ||
+      !isNullableNumber(parsed.uploadSpeed) ||
+      !isNullableString(parsed.location) ||
+      !isNullableString(parsed.timestamp)
+    ) {
+      discardSavedResult()
+      return EMPTY_RESULT
+    }
+
+    return {
+      latency: parsed.latency as number | null,
+      lossRate: parsed.lossRate as number | null,
+      downloadSpeed: parsed.downloadSpeed as number | null,
+      uploadSpeed: parsed.uploadSpeed as number | null,
+      location: parsed.location as string | null,
+      timestamp: parsed.timestamp as string | null,
     }
   } catch (e) {
     console.warn('Failed to parse speed test cache', e)
+    discardSavedResult()
+    return EMPTY_RESULT
   }
-  return EMPTY_RESULT
 }
 
 /** Backend failures carry a stable `speedtest.*` code; prefer the translated
@@ -79,7 +119,7 @@ interface MetricTileProps {
   value: string
   unit?: string
   subValue?: string
-  icon: React.ReactElement<any>
+  icon: React.ReactElement
   iconColor: string
   bg: string
 }
@@ -189,6 +229,14 @@ export const NetworkSpeedTestCard = () => {
 
   const [testData, setTestData] = useState<SpeedCardData>(loadSavedResult)
   const [isRunning, setIsRunning] = useState(false)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const handleStartTest = useCallback(async () => {
     if (isRunning) return
@@ -198,6 +246,7 @@ export const NetworkSpeedTestCard = () => {
 
     const channel = new Channel<SpeedTestProgress>()
     channel.onmessage = (progress) => {
+      if (!mountedRef.current) return
       setTestData((prev) => ({
         latency: progress.latency ?? prev.latency,
         lossRate: progress.loss_rate ?? prev.lossRate,
@@ -223,12 +272,23 @@ export const NetworkSpeedTestCard = () => {
         location: result.location,
         timestamp: result.timestamp,
       }
+      if (!mountedRef.current) return
       setTestData(finalData)
-      localStorage.setItem(SPEED_TEST_STORAGE_KEY, JSON.stringify(finalData))
-    } catch (error: any) {
+      try {
+        localStorage.setItem(
+          SPEED_TEST_STORAGE_KEY,
+          JSON.stringify({ ...finalData, savedAtMs: Date.now() }),
+        )
+      } catch (error) {
+        console.warn('Failed to cache speed test result', error)
+      }
+    } catch (error: unknown) {
+      // A failed run must never leave stale speeds behind.
+      discardSavedResult()
+      if (!mountedRef.current) return
       showNotice.error(resolveErrorMessage(error, t))
     } finally {
-      setIsRunning(false)
+      if (mountedRef.current) setIsRunning(false)
     }
   }, [isRunning, t])
 
@@ -247,7 +307,7 @@ export const NetworkSpeedTestCard = () => {
     },
     {
       key: 'packetLoss',
-      label: t('home.components.speedTest.metrics.packetLoss', '丢包率'),
+      label: t('home.components.speedTest.metrics.packetLoss', '探针失败率'),
       icon: <SignalCellularAltRounded />,
       iconColor: '#ffa726',
       value: `${testData.lossRate !== null ? testData.lossRate.toFixed(1) : '-'}`,

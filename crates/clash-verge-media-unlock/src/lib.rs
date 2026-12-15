@@ -9,20 +9,27 @@ mod bahamut;
 mod bilibili;
 mod chatgpt;
 mod claude;
+mod copilot;
 mod disney_plus;
 mod gemini;
+mod instagram;
+mod meta_ai;
 mod muse;
 mod netflix;
 mod prime_video;
+mod reddit;
 mod spotify;
 mod tiktok;
 mod types;
 mod utils;
 mod youtube;
 
-pub use types::UnlockItem;
+pub use types::{UnlockItem, UnlockState, UnlockType};
 
 const MAX_CONCURRENT_CHECKS: usize = 4;
+/// Shared per-item check budget; every checker must finish within this
+/// ceiling or the item is reported as `Failed`.
+const CHECK_BUDGET: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UnlockCheck {
@@ -30,7 +37,9 @@ enum UnlockCheck {
     BilibiliHkMcTw,
     ChatGptWeb,
     Claude,
+    Copilot,
     Gemini,
+    MetaAi,
     MuseAi,
     YouTubePremium,
     BahamutAnime,
@@ -39,6 +48,8 @@ enum UnlockCheck {
     PrimeVideo,
     Spotify,
     TikTok,
+    Reddit,
+    InstagramAudio,
 }
 
 impl UnlockCheck {
@@ -47,7 +58,9 @@ impl UnlockCheck {
         Self::BilibiliHkMcTw,
         Self::ChatGptWeb,
         Self::Claude,
+        Self::Copilot,
         Self::Gemini,
+        Self::MetaAi,
         Self::MuseAi,
         Self::YouTubePremium,
         Self::BahamutAnime,
@@ -56,6 +69,8 @@ impl UnlockCheck {
         Self::PrimeVideo,
         Self::Spotify,
         Self::TikTok,
+        Self::Reddit,
+        Self::InstagramAudio,
     ];
 
     fn from_name(name: &str) -> Option<Self> {
@@ -68,7 +83,9 @@ impl UnlockCheck {
             Self::BilibiliHkMcTw => bilibili::BILIBILI_HK_MC_TW_NAME,
             Self::ChatGptWeb => chatgpt::CHATGPT_WEB_NAME,
             Self::Claude => claude::CLAUDE_NAME,
+            Self::Copilot => copilot::COPILOT_NAME,
             Self::Gemini => gemini::GEMINI_NAME,
+            Self::MetaAi => meta_ai::META_AI_NAME,
             Self::MuseAi => muse::MUSE_AI_NAME,
             Self::YouTubePremium => youtube::YOUTUBE_PREMIUM_NAME,
             Self::BahamutAnime => bahamut::BAHAMUT_ANIME_NAME,
@@ -77,6 +94,8 @@ impl UnlockCheck {
             Self::PrimeVideo => prime_video::PRIME_VIDEO_NAME,
             Self::Spotify => spotify::SPOTIFY_NAME,
             Self::TikTok => tiktok::TIKTOK_NAME,
+            Self::Reddit => reddit::REDDIT_NAME,
+            Self::InstagramAudio => instagram::INSTAGRAM_NAME,
         }
     }
 
@@ -86,7 +105,9 @@ impl UnlockCheck {
             Self::BilibiliHkMcTw => bilibili::check_bilibili_hk_mc_tw(client).await,
             Self::ChatGptWeb => chatgpt::check_chatgpt(client).await,
             Self::Claude => claude::check_claude(client).await,
+            Self::Copilot => copilot::check_copilot(client).await,
             Self::Gemini => gemini::check_gemini(client).await,
+            Self::MetaAi => meta_ai::check_meta_ai(client).await,
             Self::MuseAi => muse::check_muse_ai(client).await,
             Self::YouTubePremium => youtube::check_youtube_premium(client).await,
             Self::BahamutAnime => bahamut::check_bahamut_anime(client).await,
@@ -95,16 +116,24 @@ impl UnlockCheck {
             Self::PrimeVideo => prime_video::check_prime_video(client).await,
             Self::Spotify => spotify::check_spotify(client).await,
             Self::TikTok => tiktok::check_tiktok(client).await,
+            Self::Reddit => reddit::check_reddit(client).await,
+            Self::InstagramAudio => instagram::check_instagram_audio(client).await,
         }
     }
 
     async fn check_with_timeout(self, client: &Client) -> UnlockItem {
         // Shared budget for every checker; an individual checker's own
         // timeout must not exceed this ceiling or it can never fire.
-        const CHECK_BUDGET: Duration = Duration::from_secs(15);
         tokio::time::timeout(CHECK_BUDGET, self.check(client))
             .await
-            .unwrap_or_else(|_| UnlockItem::checked(self.name(), "Failed", None))
+            .unwrap_or_else(|_| {
+                UnlockItem::with_result(
+                    self.name(),
+                    UnlockState::Failed,
+                    None,
+                    Some("Check budget exceeded".to_owned()),
+                )
+            })
     }
 }
 

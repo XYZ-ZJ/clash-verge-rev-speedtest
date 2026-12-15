@@ -66,7 +66,9 @@ export function URI_Sudoku(line: string): IProxySudokuConfig {
       }
       const server = normalizeHost(serverRaw.trim())
       const port = parseRequiredPort(
-        obj.port,
+        typeof obj.port === 'string' || typeof obj.port === 'number'
+          ? obj.port
+          : undefined,
         'Invalid sudoku uri: invalid port',
       )
       const name =

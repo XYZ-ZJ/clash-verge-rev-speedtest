@@ -505,7 +505,7 @@ export const RulesEditorViewer = (props: Props) => {
       ? (rawDeleteGroups as Array<string | { name: string }>)
       : []
     const groups = morePrependGroups.concat(
-      originGroups.filter((group: any) => {
+      originGroups.filter((group) => {
         if (group.name) {
           return !moreDeleteGroups.includes(group.name)
         } else {
@@ -543,7 +543,7 @@ export const RulesEditorViewer = (props: Props) => {
     const globalSubRule = globalSubRuleObj?.['sub-rules'] || {}
     const subRule = Object.assign({}, originSubRule, moreSubRule, globalSubRule)
     setProxyPolicyList(
-      builtinProxyPolicies.concat(groups.map((group: any) => group.name)),
+      builtinProxyPolicies.concat(groups.map((group) => group.name)),
     )
     setRuleSetList(Object.keys(ruleSet))
     setSubRuleList(Object.keys(subRule))
@@ -600,7 +600,7 @@ export const RulesEditorViewer = (props: Props) => {
       showNotice.success('shared.feedback.notifications.saved')
       onSave?.(prevData, dataToSave)
       onClose()
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err)
     }
   })
@@ -767,7 +767,7 @@ export const RulesEditorViewer = (props: Props) => {
                       const raw = validateRule()
                       if (prependSeq.includes(raw)) return
                       setPrependSeq([raw, ...prependSeq])
-                    } catch (err: any) {
+                    } catch (err: unknown) {
                       showNotice.error(err)
                     }
                   }}
@@ -785,7 +785,7 @@ export const RulesEditorViewer = (props: Props) => {
                       const raw = validateRule()
                       if (appendSeq.includes(raw)) return
                       setAppendSeq([...appendSeq, raw])
-                    } catch (err: any) {
+                    } catch (err: unknown) {
                       showNotice.error(err)
                     }
                   }}

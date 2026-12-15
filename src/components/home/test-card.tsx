@@ -206,12 +206,20 @@ export const TestCard = () => {
       action={
         <Box sx={{ display: 'flex', gap: 1 }}>
           <Tooltip title={t('tests.page.actions.testAll')} arrow>
-            <IconButton size="small" onClick={handleTestAll}>
+            <IconButton
+              size="small"
+              aria-label={t('tests.page.actions.testAll')}
+              onClick={handleTestAll}
+            >
               <NetworkCheck fontSize="small" />
             </IconButton>
           </Tooltip>
           <Tooltip title={t('tests.modals.test.title.create')} arrow>
-            <IconButton size="small" onClick={handleCreateTest}>
+            <IconButton
+              size="small"
+              aria-label={t('tests.modals.test.title.create')}
+              onClick={handleCreateTest}
+            >
               <Add fontSize="small" />
             </IconButton>
           </Tooltip>

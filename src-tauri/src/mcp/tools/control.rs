@@ -173,35 +173,6 @@ pub async fn test_snapshot(args: Value) -> Result<Value, String> {
     }
 }
 
-fn is_private_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 0b0100_0000)
-        }
-        IpAddr::V6(v6) => {
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_unique_local()
-                || v6.is_unicast_link_local()
-                || v6.to_ipv4_mapped().is_some_and(|v4| is_private_ip(IpAddr::V4(v4)))
-        }
-    }
-}
-
-fn is_private_host(host: &str) -> bool {
-    let lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
-    lower == "localhost"
-        || lower.ends_with(".localhost")
-        || lower.ends_with(".local")
-        || lower.ends_with(".internal")
-        || lower.parse::<IpAddr>().is_ok_and(is_private_ip)
-}
-
 async fn internal_control_ports() -> (u16, Option<u16>, Option<u16>) {
     let mcp_port = crate::mcp::active_port().unwrap_or(crate::mcp::DEFAULT_MCP_PORT);
     let embedded_port = crate::utils::server::embedded_server_port().ok();
@@ -222,18 +193,44 @@ async fn validate_probe_target(url: &reqwest::Url, allow_private: bool) -> Resul
     let host = url.host_str().ok_or_else(|| "Probe URL missing host".to_owned())?;
     let port = url.port_or_known_default().unwrap_or(80);
 
-    if is_private_host(host) {
+    // Literal hosts are checked by name; non-literal hosts need a DNS re-check
+    // so a public-looking hostname cannot resolve into a private address.
+    let host_is_private =
+        crate::utils::network::is_disallowed_public_host(host) || resolve_host_is_private(host, port).await?;
+
+    if host_is_private {
         let (mcp_port, embedded_port, ctrl_port) = internal_control_ports().await;
         if port == mcp_port || embedded_port == Some(port) || ctrl_port == Some(port) {
             return Err(format!(
                 "Refusing self-loopback probe to internal Clash Verge control port {port}"
             ));
         }
-        if !(crate::mcp::current_policy().allow_high_risk && allow_private) {
-            return Err("Probing private/loopback addresses requires BOTH mcp_allow_high_risk=true and allow_private_target=true".to_owned());
+        if !allow_private {
+            return Err("Probing private/loopback addresses requires allow_private_target=true".to_owned());
         }
     }
     Ok(())
+}
+
+/// Resolves a non-literal host and reports whether any address is private,
+/// loopback, link-local, or CGNAT.
+async fn resolve_host_is_private(host: &str, port: u16) -> Result<bool, String> {
+    let lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    if lower.parse::<IpAddr>().is_ok() {
+        // Literal hosts are already covered by `is_disallowed_public_host`.
+        return Ok(false);
+    }
+    let addrs: Vec<IpAddr> = tokio::net::lookup_host((lower.as_str(), port))
+        .await
+        .map_err(|e| format!("failed to resolve probe host {lower}: {e}"))?
+        .map(|addr| addr.ip())
+        .collect();
+    if addrs.is_empty() {
+        return Err(format!("probe host {lower} did not resolve to any address"));
+    }
+    Ok(addrs
+        .iter()
+        .any(|ip| crate::utils::network::is_disallowed_public_ip(*ip)))
 }
 
 fn build_probe_client(
@@ -247,7 +244,6 @@ fn build_probe_client(
     let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{mixed_port}"))
         .map_err(|e| format!("failed to build proxy: {e}"))?;
 
-    let high_risk_allowed = crate::mcp::current_policy().allow_high_risk;
     let redirect_policy = if follow_redirects {
         let (mcp_port, embedded_port, ctrl_port) = ports;
         reqwest::redirect::Policy::custom(move |attempt| {
@@ -259,14 +255,10 @@ fn build_probe_client(
                 return attempt.error("blocked non-http redirect");
             }
             if let Some(h) = next.host_str()
-                && is_private_host(h)
+                && crate::utils::network::is_disallowed_public_host(h)
             {
                 let p = next.port_or_known_default().unwrap_or(80);
-                if p == mcp_port
-                    || embedded_port == Some(p)
-                    || ctrl_port == Some(p)
-                    || !(high_risk_allowed && allow_private)
-                {
+                if p == mcp_port || embedded_port == Some(p) || ctrl_port == Some(p) || !allow_private {
                     return attempt.error("blocked redirect to private/internal port");
                 }
             }

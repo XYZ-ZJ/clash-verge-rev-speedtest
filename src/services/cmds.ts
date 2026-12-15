@@ -10,6 +10,7 @@ import type {
   JsonValue,
   ListenerProbe,
   ProxyPortSettings,
+  RiskSourceId,
   UnlockItem,
   SpeedTestProgress,
   ProxyViewV1_Serialize as ProxyViewV1,
@@ -36,6 +37,22 @@ export type {
 export type {
   McpOnboardingInfo,
   McpRuntimeStatus,
+  CorruptConfigNotice,
+} from './bindings'
+
+export type {
+  BackendEgressProbe,
+  CardIpInfo,
+  EgressEndpointInfo,
+  IpRiskKeyStatus,
+  IpRiskReport,
+  IpRiskSourceResult,
+  IpUsageType,
+  RiskFlags,
+  RiskLevel,
+  RiskOrigin,
+  RiskSourceFetchStatus,
+  RiskSourceId,
 } from './bindings'
 
 export async function getMcpStatus() {
@@ -278,6 +295,14 @@ export async function takeServiceOwnerNotice() {
 
 export async function takeDiscardedKeysNotice() {
   return commands.takeDiscardedKeysNotice()
+}
+
+export async function takeCorruptConfigNotices() {
+  return commands.takeCorruptConfigNotices()
+}
+
+export async function restoreDefaultCorruptConfigs() {
+  return commands.restoreDefaultCorruptConfigs()
 }
 
 export async function getSystemProxy() {
@@ -526,8 +551,11 @@ export async function getUnlockItems() {
   return commands.getUnlockItems()
 }
 
-export async function checkMediaUnlock(onComplete: Channel<UnlockItem>) {
-  return commands.checkMediaUnlock(onComplete)
+export async function checkMediaUnlock(
+  onComplete: Channel<UnlockItem>,
+  forceRefresh: boolean | null,
+) {
+  return commands.checkMediaUnlock(onComplete, forceRefresh)
 }
 
 export async function checkMediaUnlockItem(name: string) {
@@ -540,4 +568,32 @@ export async function testNetworkSpeed(onProgress: Channel<SpeedTestProgress>) {
 
 export async function testDnsLeak() {
   return commands.testDnsLeak()
+}
+
+// ---------------------------------------------------------------------------
+// IP risk & egress probe commands (Rust backend).
+// ---------------------------------------------------------------------------
+
+export async function queryIpRisk(
+  ip: string,
+  enabledSources: RiskSourceId[] | null,
+  forceRefresh: boolean | null,
+) {
+  return commands.queryIpRisk(ip, enabledSources, forceRefresh)
+}
+
+export async function getIpRiskKeyStatus() {
+  return commands.getIpRiskKeyStatus()
+}
+
+export async function setIpRiskApiKey(source: RiskSourceId, key: string) {
+  return commands.setIpRiskApiKey(source, key)
+}
+
+export async function probeEgressEndpoints(forceRefresh: boolean | null) {
+  return commands.probeEgressEndpoints(forceRefresh)
+}
+
+export async function getCardIpInfo(forceRefresh: boolean | null) {
+  return commands.getCardIpInfo(forceRefresh)
 }

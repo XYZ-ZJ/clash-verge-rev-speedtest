@@ -5,6 +5,7 @@ on:
     branches: [dev, main]
     paths:
       - "src/**"
+      - "scripts/**"
       - "**/*.js"
       - "**/*.ts"
       - "**/*.tsx"
@@ -19,6 +20,7 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "scripts/**"
       - "**/*.js"
       - "**/*.ts"
       - "**/*.tsx"
@@ -41,15 +43,18 @@ env:
 jobs:
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           run_install: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
           cache: 'pnpm'
@@ -67,6 +72,12 @@ jobs:
 
       - name: Run tests
         run: pnpm test
+
+      - name: Run i18n check
+        run: pnpm i18n:check
+
+      - name: Run script tests
+        run: pnpm scripts:test
 
       - name: Run Knip
         run: pnpm knip:check

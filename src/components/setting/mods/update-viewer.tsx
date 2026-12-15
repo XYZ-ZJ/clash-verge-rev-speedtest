@@ -283,7 +283,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
           errorNotice: false,
         })
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err)
     } finally {
       setUpdateResourceInUse(false)

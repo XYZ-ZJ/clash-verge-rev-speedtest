@@ -95,6 +95,7 @@ pub fn proxy_aware_error(error: &anyhow::Error) -> CommandFailure {
 pub mod app;
 pub mod backup;
 pub mod clash;
+pub mod ip_risk;
 pub mod lightweight;
 pub mod listener;
 pub mod mcp;
@@ -115,6 +116,7 @@ pub mod webdav;
 pub use app::*;
 pub use backup::*;
 pub use clash::*;
+pub use ip_risk::*;
 pub use lightweight::*;
 pub use listener::*;
 pub use mcp::*;

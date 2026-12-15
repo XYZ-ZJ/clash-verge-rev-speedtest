@@ -45,7 +45,7 @@ const SpeedRow = ({
   color,
   value,
 }: {
-  icon: React.ReactElement<any>
+  icon: React.ReactElement
   color: string
   value: string
 }) => (

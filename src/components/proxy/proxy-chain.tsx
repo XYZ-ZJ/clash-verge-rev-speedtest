@@ -66,7 +66,7 @@ interface ParsedChainConfig {
   proxies?: Array<{
     name: string
     type: string
-    [key: string]: any
+    [key: string]: unknown
   }>
 }
 
@@ -453,9 +453,13 @@ export const ProxyChain = ({
     })
     if (!result.ok) return false
 
-    localStorage.removeItem('proxy-chain-group')
-    localStorage.removeItem('proxy-chain-exit-node')
-    localStorage.removeItem('proxy-chain-items')
+    try {
+      localStorage.removeItem('proxy-chain-group')
+      localStorage.removeItem('proxy-chain-exit-node')
+      localStorage.removeItem('proxy-chain-items')
+    } catch {
+      // Storage may be unavailable; persistence is best-effort only.
+    }
     onUpdateChain([])
     return true
   }, [onUpdateChain])
@@ -466,10 +470,14 @@ export const ProxyChain = ({
       try {
         if (!(await teardownChain())) return
 
+        let persistedGroup: string | null = null
+        try {
+          persistedGroup = localStorage.getItem('proxy-chain-group')
+        } catch {
+          // Storage may be unavailable; fall through without a persisted group.
+        }
         const targetGroup =
-          mode === 'global'
-            ? 'GLOBAL'
-            : selectedGroup || localStorage.getItem('proxy-chain-group')
+          mode === 'global' ? 'GLOBAL' : selectedGroup || persistedGroup
 
         if (targetGroup) {
           try {
@@ -571,8 +579,12 @@ export const ProxyChain = ({
       // The chain moves the group like any other selection, so the profile has to learn about
       // it: what the profile holds is what gets re-applied the next time the core starts.
       await recordSelection(targetGroup || 'GLOBAL', lastNode.name)
-      localStorage.setItem('proxy-chain-group', targetGroup || 'GLOBAL')
-      localStorage.setItem('proxy-chain-exit-node', lastNode.name)
+      try {
+        localStorage.setItem('proxy-chain-group', targetGroup || 'GLOBAL')
+        localStorage.setItem('proxy-chain-exit-node', lastNode.name)
+      } catch {
+        // Storage may be unavailable; persistence is best-effort only.
+      }
 
       // 刷新代理信息以更新连接状态
       await refreshProxy()

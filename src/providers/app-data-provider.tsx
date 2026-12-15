@@ -38,7 +38,7 @@ const TQ_DEFAULTS = {
   retry: 2,
 } as const
 
-function useStableFn<T extends (...args: any[]) => any>(fn: T): T {
+function useStableFn<T extends (...args: never[]) => unknown>(fn: T): T {
   const ref = useRef(fn)
   ref.current = fn
   return useCallback((...args: Parameters<T>) => ref.current(...args), []) as T
@@ -62,9 +62,12 @@ export const AppDataProvider = ({
   } = useQuery({
     queryKey: ['getProxyView'],
     queryFn: getProxyView,
-    refetchInterval: 15000,
-    refetchIntervalInBackground: false,
+    // 60s fallback poll: real-time changes already arrive via the Tauri
+    // event bus, so the interval only guards against missed events.
+    refetchInterval: 60000,
     ...TQ_MIHOMO,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   })
 
   const {

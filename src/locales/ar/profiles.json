@@ -192,6 +192,8 @@
       }
     },
     "editor": {
+      "title": "Edit Profile",
+      "confirmClose": "You have unsaved changes. Discard them and close the editor?",
       "actions": {
         "format": "تنسيق المستند"
       },

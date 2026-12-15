@@ -31,6 +31,14 @@ import { CurrentProxyCard } from '@/components/home/current-proxy-card'
 import { EnhancedCard } from '@/components/home/enhanced-card'
 import { EnhancedTrafficStats } from '@/components/home/enhanced-traffic-stats'
 import { HomeProfileCard } from '@/components/home/home-profile-card'
+import {
+  preloadClashInfoCard,
+  preloadDnsLeakCard,
+  preloadIpInfoCard,
+  preloadSpeedTestCard,
+  preloadSystemInfoCard,
+  preloadTestCard,
+} from '@/components/home/preload'
 import { ProxyTunCard } from '@/components/home/proxy-tun-card'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
@@ -39,49 +47,12 @@ import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import { openExternalUrl } from '@/utils/open-external-url'
 
-const preloadSpeedTestCard = () =>
-  import('@/components/home/network-speed-test-card').then((module) => ({
-    default: module.NetworkSpeedTestCard,
-  }))
-const preloadTestCard = () =>
-  import('@/components/home/test-card').then((module) => ({
-    default: module.TestCard,
-  }))
-const preloadIpInfoCard = () =>
-  import('@/components/home/ip-info-card').then((module) => ({
-    default: module.IpInfoCard,
-  }))
-const preloadDnsLeakCard = () =>
-  import('@/components/home/dns-leak-card').then((module) => ({
-    default: module.DnsLeakCard,
-  }))
-const preloadClashInfoCard = () =>
-  import('@/components/home/clash-info-card').then((module) => ({
-    default: module.ClashInfoCard,
-  }))
-const preloadSystemInfoCard = () =>
-  import('@/components/home/system-info-card').then((module) => ({
-    default: module.SystemInfoCard,
-  }))
-
 const LazySpeedTestCard = lazy(preloadSpeedTestCard)
 const LazyTestCard = lazy(preloadTestCard)
 const LazyIpInfoCard = lazy(preloadIpInfoCard)
 const LazyDnsLeakCard = lazy(preloadDnsLeakCard)
 const LazyClashInfoCard = lazy(preloadClashInfoCard)
 const LazySystemInfoCard = lazy(preloadSystemInfoCard)
-
-// Used by bootstrap to initiate optional card imports without blocking render.
-// eslint-disable-next-line react-refresh/only-export-components
-export const preloadHomePageCards = () =>
-  Promise.all([
-    preloadSpeedTestCard().catch(() => {}),
-    preloadTestCard().catch(() => {}),
-    preloadIpInfoCard().catch(() => {}),
-    preloadDnsLeakCard().catch(() => {}),
-    preloadClashInfoCard().catch(() => {}),
-    preloadSystemInfoCard().catch(() => {}),
-  ])
 
 // 定义首页卡片设置接口
 interface HomeCardsSettings {
@@ -397,17 +368,28 @@ const HomePage = () => {
               }
               size="small"
               color="inherit"
+              aria-label={t('home.page.tooltips.lightweightMode')}
             >
               <HistoryEduOutlined />
             </IconButton>
           </Tooltip>
           <Tooltip title={t('home.page.tooltips.manual')} arrow>
-            <IconButton onClick={toGithubDoc} size="small" color="inherit">
+            <IconButton
+              onClick={toGithubDoc}
+              size="small"
+              color="inherit"
+              aria-label={t('home.page.tooltips.manual')}
+            >
               <HelpOutlineRounded />
             </IconButton>
           </Tooltip>
           <Tooltip title={t('home.page.tooltips.settings')} arrow>
-            <IconButton onClick={openSettings} size="small" color="inherit">
+            <IconButton
+              onClick={openSettings}
+              size="small"
+              color="inherit"
+              aria-label={t('home.page.tooltips.settings')}
+            >
               <SettingsOutlined />
             </IconButton>
           </Tooltip>

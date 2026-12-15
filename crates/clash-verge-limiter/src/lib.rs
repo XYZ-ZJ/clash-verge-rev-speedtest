@@ -1,6 +1,7 @@
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 pub type SystemLimiter = Limiter<SystemClock>;
 
@@ -20,14 +21,17 @@ impl<T: Clock + ?Sized> Clock for Arc<T> {
     }
 }
 
+/// Process-wide monotonic epoch, captured once on first use.
+///
+/// Using `Instant` instead of `SystemTime` guarantees that NTP clock
+/// adjustments can never stall or corrupt rate limiting.
+static EPOCH: OnceLock<Instant> = OnceLock::new();
+
 pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64
+        EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
     }
 }
 
@@ -84,6 +88,18 @@ mod tests {
         assert!(!limiter.check());
         clock.0.store(1_100, Ordering::SeqCst);
         assert!(limiter.check());
+    }
+
+    #[test]
+    fn system_clock_is_monotonically_non_decreasing() {
+        let clock = SystemClock;
+        let mut previous = clock.now_ms();
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(2));
+            let now = clock.now_ms();
+            assert!(now >= previous, "monotonic clock must never go backwards");
+            previous = now;
+        }
     }
 
     #[test]

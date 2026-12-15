@@ -35,10 +35,11 @@ export function stripUriScheme(
 }
 
 export function getIfNotBlank(
-  value: string | undefined,
+  value: unknown,
   dft?: string,
 ): string | undefined {
-  return value && value.trim() !== '' ? value : dft
+  if (typeof value !== 'string') return dft
+  return value.trim() !== '' ? value : dft
 }
 
 export function getIfPresent<T>(
@@ -48,7 +49,7 @@ export function getIfPresent<T>(
   return value !== null && value !== undefined ? value : dft
 }
 
-export function isPresent(value: any): boolean {
+export function isPresent(value: unknown): boolean {
   return value !== null && value !== undefined
 }
 
@@ -142,10 +143,8 @@ export function parseInsecureParam(
   return undefined
 }
 
-export function parseCommaList(
-  value: string | undefined,
-): string[] | undefined {
-  if (!value) return undefined
+export function parseCommaList(value: unknown): string[] | undefined {
+  if (typeof value !== 'string') return undefined
   const items = value
     .split(',')
     .map((item) => item.trim())
@@ -155,7 +154,7 @@ export function parseCommaList(
 
 export function parseJsonObjectSafe(
   value: string | undefined,
-): Record<string, any> | undefined {
+): Record<string, unknown> | undefined {
   const trimmed = value?.trim()
   if (!trimmed || !trimmed.startsWith('{')) return undefined
   try {
@@ -169,10 +168,10 @@ export function parseJsonObjectSafe(
 }
 
 export function parseEchParam(
-  echValue: string | undefined,
-  queryServerName?: string,
+  echValue: unknown,
+  queryServerName?: unknown,
 ): EchOptions | undefined {
-  const trimmed = echValue?.trim()
+  const trimmed = typeof echValue === 'string' ? echValue.trim() : undefined
   const serverName = getIfNotBlank(queryServerName)
   if (!trimmed) {
     return serverName
@@ -489,7 +488,7 @@ export function getCipher(value: unknown): CipherType {
     : 'auto'
 }
 
-export function firstString(value: any): string | undefined {
+export function firstString(value: unknown): string | undefined {
   if (value === null || value === undefined) return undefined
   if (Array.isArray(value)) {
     if (value.length === 0) return undefined

@@ -66,6 +66,8 @@ pub struct IProfilePreview<'a> {
 
 pub(crate) struct ProfileDeletePlan {
     files: Vec<String>,
+    /// Companion UIDs kept because other remaining profiles still reference them.
+    pub retained_companions: Vec<String>,
 }
 
 impl ProfileDeletePlan {
@@ -88,6 +90,11 @@ impl ProfileDeletePlan {
 }
 
 impl IProfiles {
+    /// Default in-memory profiles used when profiles.yaml is missing or corrupt.
+    pub fn template() -> Self {
+        Self::default()
+    }
+
     fn take_item_file_by_uid(items: &mut Vec<PrfItem>, target_uid: Option<&str>) -> Option<String> {
         let index = items.iter().position(|item| item.uid.as_deref() == target_uid)?;
         items.remove(index).file
@@ -148,6 +155,14 @@ impl IProfiles {
             Err(err) => {
                 if path.exists() {
                     PROFILES_LOAD_FAILED.store(true, Ordering::Release);
+                    // Preserve the corrupt bytes in a sibling backup and queue a
+                    // notice so the frontend can offer an explicit recovery.
+                    let backup = super::backup_corrupt_config_file(&path).ok().flatten();
+                    super::record_corrupt_config_notice(
+                        path.display().to_string(),
+                        backup.map(|p| p.display().to_string()).unwrap_or_default(),
+                        err.to_string(),
+                    );
                 }
                 logging!(error, Type::Config, "failed to read profiles.yaml: {err:#}");
                 Self::default()
@@ -156,16 +171,40 @@ impl IProfiles {
     }
 
     pub async fn save_file(&self) -> Result<()> {
-        let path = dirs::profiles_path()?;
-        if PROFILES_LOAD_FAILED.load(Ordering::Acquire)
-            && self.items.as_ref().is_none_or(Vec::is_empty)
-            && path.exists()
-        {
-            bail!("refusing to overwrite unreadable profiles.yaml with an empty profile list");
+        self.save_file_to(&dirs::profiles_path()?).await
+    }
+
+    /// Write the config to an explicit path, honoring the corrupt-load guard.
+    /// While the load-failed flag is set, never overwrite the unreadable file;
+    /// recovery must go through `reset_corrupt_profiles_flag()` (or
+    /// `restore_default_corrupt_configs`) after the user explicitly confirms.
+    pub async fn save_file_to(&self, path: &Path) -> Result<()> {
+        if PROFILES_LOAD_FAILED.load(Ordering::Acquire) && path.exists() {
+            bail!(
+                "refusing to overwrite unreadable profiles.yaml; confirm recovery first via reset_corrupt_profiles_flag()"
+            );
         }
-        help::save_yaml(&path, self, Some("# Profiles Config for Clash Verge")).await?;
+        help::save_yaml(path, self, Some("# Profiles Config for Clash Verge")).await?;
         PROFILES_LOAD_FAILED.store(false, Ordering::Release);
         Ok(())
+    }
+
+    /// Explicitly clear the corrupt-load guard so the next `save_file()` may
+    /// write. Called by the user-triggered default-restore recovery command.
+    pub fn reset_corrupt_profiles_flag() {
+        PROFILES_LOAD_FAILED.store(false, Ordering::Release);
+    }
+
+    /// Test-only: simulate a failed profiles load by setting the guard flag.
+    #[cfg(test)]
+    pub(crate) fn set_profiles_load_failed_for_test() {
+        PROFILES_LOAD_FAILED.store(true, Ordering::Release);
+    }
+
+    /// Test-only: inspect the corrupt-load guard state.
+    #[cfg(test)]
+    pub(crate) fn is_profiles_load_failed() -> bool {
+        PROFILES_LOAD_FAILED.load(Ordering::Acquire)
     }
 
     /// 只修改current，valid和chain
@@ -361,6 +400,26 @@ impl IProfiles {
         raised
     }
 
+    /// True when any remaining profile item references `companion_uid` in its
+    /// companion option fields (`merge`, `script`, `rules`, `proxies`, `groups`).
+    fn companion_is_referenced(items: &[PrfItem], companion_uid: &str) -> bool {
+        items.iter().any(|item| {
+            item.uid.as_deref() != Some(companion_uid)
+                && item.option.as_ref().is_some_and(|op| {
+                    [
+                        op.merge.as_deref(),
+                        op.script.as_deref(),
+                        op.rules.as_deref(),
+                        op.proxies.as_deref(),
+                        op.groups.as_deref(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|uid| uid == companion_uid)
+                })
+        })
+    }
+
     pub(crate) fn plan_delete_item(&mut self, uid: &str) -> Result<(bool, ProfileDeletePlan)> {
         let deleting_current = self.current.as_deref().is_none_or(|current| current == uid);
         let delete_uids = self.get_item(uid)?.option.as_ref().map_or_else(Vec::new, |op| {
@@ -376,15 +435,33 @@ impl IProfiles {
         });
         let mut items = self.items.take().unwrap_or_default();
         let mut files = Vec::new();
+        let mut retained_companions = Vec::new();
 
         if let Some(file) = Self::take_item_file_by_uid(&mut items, Some(uid)) {
             files.push(file);
         }
 
         for delete_uid in delete_uids {
-            if let Some(file) = Self::take_item_file_by_uid(&mut items, delete_uid.as_deref()) {
-                files.push(file);
+            // Shared companions survive when any remaining profile still
+            // references them; only unreferenced companions are deleted.
+            if let Some(uid_str) = delete_uid.as_deref() {
+                if Self::companion_is_referenced(&items, uid_str) {
+                    retained_companions.push(uid_str.into());
+                    continue;
+                }
+                if let Some(file) = Self::take_item_file_by_uid(&mut items, Some(uid_str)) {
+                    files.push(file);
+                }
             }
+        }
+
+        if !retained_companions.is_empty() {
+            logging!(
+                info,
+                Type::Config,
+                "Preserved shared companion profiles still referenced by other profiles: {:?}",
+                retained_companions
+            );
         }
 
         if deleting_current {
@@ -398,7 +475,13 @@ impl IProfiles {
         }
 
         self.items = Some(items);
-        Ok((deleting_current, ProfileDeletePlan { files }))
+        Ok((
+            deleting_current,
+            ProfileDeletePlan {
+                files,
+                retained_companions,
+            },
+        ))
     }
 
     /// 获取current指向的订阅内容
@@ -1199,7 +1282,44 @@ mod tests {
         assert!(should_update);
         assert_eq!(profiles.current.as_deref(), Some("b"));
         assert_eq!(plan.files, vec![String::from("a.yaml"), String::from("owned.yaml")]);
+        assert!(plan.retained_companions.is_empty());
         assert!(profiles.get_item("owned").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn delete_plan_retains_shared_companion_referenced_by_other_profiles() -> Result<()> {
+        let mut profiles = IProfiles {
+            current: Some("a".into()),
+            items: Some(vec![
+                deletion_item("a", "remote", "a.yaml", Some("shared-merge")),
+                deletion_item("shared-merge", "merge", "shared-merge.yaml", None),
+                deletion_item("b", "remote", "b.yaml", Some("shared-merge")),
+                deletion_item("c", "remote", "c.yaml", Some("solo-script")),
+                deletion_item("solo-script", "script", "solo-script.yaml", None),
+            ]),
+        };
+
+        // Deleting "a" must keep "shared-merge" because "b" still references it,
+        // while the unreferenced "solo-script" companion of "c" is untouched
+        // only because "c" itself is not being deleted here.
+        let (_, plan) = profiles.plan_delete_item("a")?;
+
+        assert_eq!(plan.retained_companions, vec![String::from("shared-merge")]);
+        assert_eq!(plan.files, vec![String::from("a.yaml")]);
+        assert!(profiles.get_item("shared-merge").is_ok());
+        assert!(profiles.get_item("b").is_ok());
+        assert!(profiles.get_item("c").is_ok());
+        assert!(profiles.get_item("solo-script").is_ok());
+
+        // Deleting "c" now removes its unreferenced companion outright.
+        let (_, plan) = profiles.plan_delete_item("c")?;
+        assert!(plan.retained_companions.is_empty());
+        assert_eq!(
+            plan.files,
+            vec![String::from("c.yaml"), String::from("solo-script.yaml")]
+        );
+        assert!(profiles.get_item("solo-script").is_err());
         Ok(())
     }
 

@@ -72,7 +72,8 @@ pub fn validate_request(headers: &HeaderMap, policy: &AuthPolicy, require_json_c
         }
     }
 
-    if policy.auth_mode == "token" {
+    // Fail closed: any auth mode other than "none" requires a Bearer token.
+    if policy.auth_mode != "none" {
         let Some(expected) = policy.token.as_deref() else {
             return Err(AuthRejection::Unauthorized("MCP token is not initialized"));
         };
@@ -159,6 +160,20 @@ mod tests {
             Err(AuthRejection::Unauthorized(_))
         ));
 
+        let mut ok = valid_headers();
+        ok.insert("authorization", HeaderValue::from_static("Bearer cv_mcp_secret123"));
+        assert!(validate_request(&ok, &policy, true).is_ok());
+    }
+
+    #[test]
+    fn unknown_auth_mode_fails_closed_to_token_mode() {
+        let policy = base_policy("weird-mode", Some("cv_mcp_secret123"));
+        // Without a Bearer token, unknown modes must be rejected (401).
+        assert!(matches!(
+            validate_request(&valid_headers(), &policy, true),
+            Err(AuthRejection::Unauthorized(_))
+        ));
+        // With a valid Bearer token, requests succeed.
         let mut ok = valid_headers();
         ok.insert("authorization", HeaderValue::from_static("Bearer cv_mcp_secret123"));
         assert!(validate_request(&ok, &policy, true).is_ok());

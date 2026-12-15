@@ -115,60 +115,125 @@ export interface TranslationResources {
         }
         ipInfo: {
           detailModal: {
-            cfHintFail: string
-            cfHintInteractive: string
-            cfHintPass: string
-            cfPassTitle: string
-            cfTitle: string
             close: string
             exitsTitle: string
+            factorAbuser: string
+            factorDatacenter: string
+            factorProxy: string
+            factorRobot: string
+            factorTor: string
+            factorVpn: string
             findingsTitle: string
             hideIp: string
             lastCheck: string
             noExits: string
             noFindings: string
             openTooltip: string
+            originAggregator: string
+            originOfficial: string
+            privacyDescription: string
+            privacyDisable: string
+            privacyEnable: string
+            privacyServices: string
+            privacyTitle: string
             purityHighRisk: string
             purityLevelDanger: string
             purityLevelFair: string
             purityLevelGood: string
             purityLevelPure: string
             purityLevelSuspicious: string
+            purityRateLimited: string
             purityRefresh: string
             purityRefreshing: string
             purityTitle: string
             purityTrusted: string
             purityUnavailable: string
             refresh: string
-            retest: string
+            riskFactorMatrix: string
+            riskIpv4Section: string
+            riskIpv6Section: string
+            riskScoresTitle: string
+            riskStatusError: string
+            riskStatusTimeout: string
+            riskUnavailable: string
             showIp: string
             splitActive: string
             splitTitle: string
             startDetect: string
             testing: string
             title: string
+            unlockAiSummary: string
+            unlockMediaSummary: string
+            unlockNotTested: string
+            unlockOverviewTitle: string
+            unlockViewDetails: string
           }
           errors: {
             load: string
             loadWithDetails: string
             noServices: string
           }
+          findings: {
+            ai: string
+            aiPartial: string
+            aiRestricted: string
+            aiSupported: string
+            aiUnknownRegion: string
+            aiUnsupported: string
+            ipv6: string
+            ipv6Leak: string
+            ipv6Ok: string
+            ipv6Unknown: string
+            ipv6UnknownBadge: string
+            split: string
+            splitBoth: string
+            splitDirectOnly: string
+            splitDirectOnlyBadge: string
+            splitIncomplete: string
+            splitIncompleteBadge: string
+            splitProxyOnly: string
+            timezone: string
+            timezoneMismatch: string
+            timezoneMismatchBadge: string
+            timezoneMismatchHelp: string
+            timezoneOk: string
+            timezoneOkBadge: string
+            timezoneUnknown: string
+            timezoneUnknownBadge: string
+            titleSingle: string
+            titleSplit: string
+            webrtc: string
+            webrtcLeak: string
+            webrtcLeakBadge: string
+            webrtcOk: string
+            webrtcOkBadge: string
+            webrtcPending: string
+            webrtcPendingBadge: string
+            webrtcUnknown: string
+            webrtcUnknownBadge: string
+          }
           labels: {
             abuseDetected: string
+            aggregatorUnreachable: string
             asn: string
             autoRefresh: string
+            highDisagreement: string
             ip: string
             isp: string
             location: string
             org: string
             proxyDetected: string
+            riskLevelCritical: string
             riskLevelHigh: string
             riskLevelLow: string
             riskLevelMedium: string
             riskScore: string
+            riskSourcesTooltip: string
             timezone: string
             typeBusiness: string
             typeDatacenter: string
+            typeEducation: string
+            typeGovernment: string
             typeMobile: string
             typeResidential: string
             unknown: string
@@ -415,6 +480,7 @@ export interface TranslationResources {
           actions: {
             format: string
           }
+          confirmClose: string
           enhance: {
             globalMerge: string
             globalScript: string
@@ -426,6 +492,7 @@ export interface TranslationResources {
           messages: {
             readOnly: string
           }
+          title: string
         }
         groupsEditor: {
           actions: {
@@ -823,6 +890,7 @@ export interface TranslationResources {
             fields: {
               copyEnvType: string
               hotkeySetting: string
+              ipRiskQuery: string
               language: string
               layoutSetting: string
               misc: string
@@ -831,6 +899,13 @@ export interface TranslationResources {
               themeMode: string
               themeSetting: string
               trayClickEvent: string
+            }
+            ipRiskKeys: {
+              configured: string
+              dbipHint: string
+              keyPlaceholder: string
+              notConfigured: string
+              title: string
             }
             title: string
             trayOptions: {
@@ -1214,11 +1289,16 @@ export interface TranslationResources {
           actions: {
             apply: string
             copyPrompt: string
+            copyToken: string
             regenerateKey: string
           }
           audit: {
             fail: string
             ok: string
+          }
+          confirmNone: {
+            description: string
+            title: string
           }
           descriptions: {
             allowHighRisk: string
@@ -1231,6 +1311,7 @@ export interface TranslationResources {
             authMode: string
             bearerKey: string
             localPort: string
+            maskedToken: string
             onboardingPrompt: string
           }
           notifications: {
@@ -1238,6 +1319,7 @@ export interface TranslationResources {
             keyRegenerated: string
             portUpdated: string
             promptCopied: string
+            tokenCopied: string
           }
           options: {
             bearerToken: string
@@ -1253,6 +1335,9 @@ export interface TranslationResources {
             allowHighRisk: string
             bridgeDiscovery: string
             enable: string
+          }
+          warnings: {
+            noneMode: string
           }
         }
         misc: {
@@ -1578,6 +1663,12 @@ export interface TranslationResources {
         tableView: string
         upgrade: string
       }
+      corruptConfig: {
+        openBackup: string
+        prompt: string
+        restoreDefault: string
+        title: string
+      }
       editorModes: {
         advanced: string
         visualization: string
@@ -1742,12 +1833,32 @@ export interface TranslationResources {
           actions: {
             testing: string
           }
+          badges: {
+            experimental: string
+          }
           empty: string
           messages: {
             detectionFailedWithName: string
             detectionTimeout: string
           }
+          notices: {
+            splitRouting: string
+          }
+          states: {
+            blocked: string
+            failed: string
+            ipv4Only: string
+            pending: string
+            restricted: string
+            unknown: string
+            unlocked: string
+          }
           title: string
+          types: {
+            native: string
+            suspectedDns: string
+            unknown: string
+          }
         }
       }
     }

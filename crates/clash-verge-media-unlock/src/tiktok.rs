@@ -1,60 +1,81 @@
 use reqwest::{Client, StatusCode};
 
-use crate::utils::{classify_restricted_status, extract_quoted_field};
-
-use super::UnlockItem;
+use super::{UnlockItem, types::UnlockState};
+use crate::utils::extract_quoted_field;
 
 pub(crate) const TIKTOK_NAME: &str = "TikTok";
 
-pub(super) async fn check_tiktok(client: &Client) -> UnlockItem {
-    let (mut status, mut region) = check_url(client, "https://www.tiktok.com/cdn-cgi/trace").await;
+fn item(state: UnlockState, region: Option<String>, reason: Option<&str>) -> UnlockItem {
+    UnlockItem::with_result(TIKTOK_NAME, state, region, reason.map(str::to_owned))
+}
 
-    if region.is_none() || status == "Failed" {
-        let (fallback_status, fallback_region) = check_url(client, "https://www.tiktok.com/").await;
+/// Pure classification of a TikTok probe response. Extracts the region from
+/// `loc=` trace lines or page region fields; 451/403/notfound markers are
+/// regional blocks, with CN labelled explicitly.
+pub(crate) fn parse_tiktok_response(status: StatusCode, _url: &str, body: &str) -> UnlockItem {
+    let region = extract_region(body);
 
-        if status != "No" {
-            status = fallback_status;
+    match status {
+        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS | StatusCode::FORBIDDEN => {
+            let reason = if region.as_deref().is_some_and(|r| r.contains("CN")) {
+                "TikTok is blocked in mainland China"
+            } else {
+                "TikTok blocked this region or WAF challenge detected"
+            };
+            item(UnlockState::Blocked, region, Some(reason))
         }
-
-        region = region.or(fallback_region);
+        s if s.is_success() => {
+            let body_lower = body.to_ascii_lowercase();
+            if ["notfound", "not available", "access denied"]
+                .iter()
+                .any(|text| body_lower.contains(text))
+            {
+                item(
+                    UnlockState::Blocked,
+                    region,
+                    Some("TikTok reports the service is not available in this region"),
+                )
+            } else if region.as_deref().is_some_and(|r| r.contains("CN")) {
+                item(
+                    UnlockState::Blocked,
+                    region,
+                    Some("TikTok is blocked in mainland China"),
+                )
+            } else {
+                item(
+                    UnlockState::Unlocked,
+                    region,
+                    Some("TikTok reachable; domain reachability does not guarantee full feature access"),
+                )
+            }
+        }
+        _ => item(UnlockState::Failed, region, Some("Unexpected TikTok response")),
     }
-
-    UnlockItem::checked(TIKTOK_NAME, status, region)
 }
 
-async fn check_url(client: &Client, url: &str) -> (&'static str, Option<String>) {
-    let Ok(response) = client.get(url).send().await else {
-        return ("Failed", None);
+pub(super) async fn check_tiktok(client: &Client) -> UnlockItem {
+    let (status, body) = match fetch(client, "https://www.tiktok.com/cdn-cgi/trace").await {
+        Some(result) => result,
+        None => return item(UnlockState::Failed, None, Some("Network connection failed")),
     };
 
+    let parsed = parse_tiktok_response(status, "https://www.tiktok.com/cdn-cgi/trace", &body);
+    if parsed.state != UnlockState::Failed || parsed.region.is_some() {
+        return parsed;
+    }
+
+    // Fallback probe only when the trace endpoint gave no usable signal.
+    match fetch(client, "https://www.tiktok.com/").await {
+        Some((status, body)) => parse_tiktok_response(status, "https://www.tiktok.com/", &body),
+        None => parsed,
+    }
+}
+
+async fn fetch(client: &Client, url: &str) -> Option<(StatusCode, String)> {
+    let response = client.get(url).send().await.ok()?;
     let status = response.status();
-
-    let Ok(body) = response.text().await else {
-        return ("Failed", None);
-    };
-
-    (determine_status(status, &body), extract_region(&body))
-}
-
-fn determine_status(status: StatusCode, body: &str) -> &'static str {
-    if let Some(status) = classify_restricted_status(status) {
-        return status;
-    }
-
-    let body = body.to_ascii_lowercase();
-
-    if [
-        "access denied",
-        "not available in your region",
-        "tiktok is not available",
-    ]
-    .iter()
-    .any(|text| body.contains(text))
-    {
-        "No"
-    } else {
-        "Yes"
-    }
+    let body = crate::utils::read_text_limited(response, crate::utils::MAX_UNLOCK_BODY_BYTES).await?;
+    Some((status, body))
 }
 
 fn extract_region(body: &str) -> Option<String> {
@@ -78,4 +99,37 @@ fn extract_region(body: &str) -> Option<String> {
     let code = region.split('-').next()?.to_ascii_uppercase();
 
     (!code.is_empty()).then(|| UnlockItem::region_label(&code))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiktok_unlocked_with_region() {
+        let body = "h=\nloc=US\nsni=1\n";
+        let item = parse_tiktok_response(StatusCode::OK, "https://www.tiktok.com/cdn-cgi/trace", body);
+        assert_eq!(item.state, UnlockState::Unlocked);
+        assert!(item.region.is_some_and(|r| r.contains("US")));
+    }
+
+    #[test]
+    fn tiktok_blocked_on_451() {
+        let item = parse_tiktok_response(StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS, "https://www.tiktok.com/", "");
+        assert_eq!(item.state, UnlockState::Blocked);
+    }
+
+    #[test]
+    fn tiktok_cn_labelled_as_blocked() {
+        let body = "h=\nloc=CN\nsni=1\n";
+        let item = parse_tiktok_response(StatusCode::OK, "https://www.tiktok.com/cdn-cgi/trace", body);
+        assert_eq!(item.state, UnlockState::Blocked);
+        assert!(item.region.is_some_and(|r| r.contains("CN")));
+    }
+
+    #[test]
+    fn tiktok_failed_on_network_error_status() {
+        let item = parse_tiktok_response(StatusCode::GATEWAY_TIMEOUT, "https://www.tiktok.com/", "");
+        assert_eq!(item.state, UnlockState::Failed);
+    }
 }

@@ -1,105 +1,82 @@
 use reqwest::{Client, StatusCode};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::utils::extract_quoted_field;
-
-use super::UnlockItem;
+use super::{UnlockItem, types::UnlockState};
 
 pub(crate) const DISNEY_NAME: &str = "Disney+";
 
-const AUTH_HEADER: &str = "Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84";
-
+/// Unauthenticated endpoint-availability probe target. No third-party Bearer
+/// credentials are embedded; an auth wall downgrades the result to `Unknown`.
 const DEVICE_URL: &str = "https://disney.api.edge.bamgrid.com/devices";
-const TOKEN_URL: &str = "https://disney.api.edge.bamgrid.com/token";
-const GRAPHQL_URL: &str = "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql";
 
-#[derive(Deserialize)]
-struct DeviceResponse {
-    assertion: String,
+fn item(state: UnlockState, region: Option<String>, reason: Option<&str>) -> UnlockItem {
+    UnlockItem::with_result(DISNEY_NAME, state, region, reason.map(str::to_owned))
 }
 
-#[derive(Deserialize)]
-struct TokenResponse {
-    refresh_token: String,
-}
-
-fn item(status: impl Into<String>, region: Option<String>) -> UnlockItem {
-    UnlockItem::checked(DISNEY_NAME, status, region)
+/// Pure classification of the Disney+ endpoint probe response. Requires a
+/// valid `countryCode` plus an explicit `inSupportedLocation` to claim more
+/// than `Unknown`; an auth wall (401) or anything unconfirmable degrades
+/// honestly instead of misreporting availability.
+pub(crate) fn parse_disney_response(status: StatusCode, _url: &str, body: &str) -> UnlockItem {
+    match status {
+        StatusCode::FORBIDDEN | StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS => item(
+            UnlockState::Blocked,
+            None,
+            Some("IP banned or region blocked by Disney+"),
+        ),
+        StatusCode::UNAUTHORIZED => item(
+            UnlockState::Unknown,
+            None,
+            Some("Auth wall (401) prevents region verification"),
+        ),
+        s if s.is_success() && !body.is_empty() => match serde_json::from_str::<Value>(body) {
+            Ok(data) => {
+                let Some(region) = find_string(&data, "countryCode") else {
+                    return item(
+                        UnlockState::Unknown,
+                        None,
+                        Some("Session payload lacks countryCode; availability unconfirmed"),
+                    );
+                };
+                match find_bool(&data, "inSupportedLocation") {
+                    Some(true) => item(
+                        UnlockState::Unlocked,
+                        Some(UnlockItem::region_label(region)),
+                        Some("Session reports inSupportedLocation=true"),
+                    ),
+                    Some(false) => item(
+                        UnlockState::Restricted,
+                        Some(UnlockItem::region_label(region)),
+                        Some("Region detected but service not launched there yet"),
+                    ),
+                    None => item(
+                        UnlockState::Unknown,
+                        Some(UnlockItem::region_label(region)),
+                        Some("Session lacks inSupportedLocation; availability unconfirmed"),
+                    ),
+                }
+            }
+            Err(_) => item(
+                UnlockState::Unknown,
+                None,
+                Some("Invalid GraphQL payload; availability unconfirmed"),
+            ),
+        },
+        s if s.is_success() => item(
+            UnlockState::Unknown,
+            None,
+            Some("Empty session payload; availability unconfirmed"),
+        ),
+        _ => item(UnlockState::Failed, None, Some("Disney+ session request failed")),
+    }
 }
 
 pub(super) async fn check_disney_plus(client: &Client) -> UnlockItem {
-    let assertion = match get_assertion(client).await {
-        Ok(assertion) => assertion,
-        Err(item) => return item,
-    };
-
-    let refresh_token = match get_refresh_token(client, &assertion).await {
-        Ok(token) => token,
-        Err(item) => return item,
-    };
-
-    let unavailable = is_unavailable(client).await;
-
-    let response = match client
-        .post(GRAPHQL_URL)
-        .header("authorization", AUTH_HEADER)
-        .json(&json!({
-            "query": "mutation refreshToken($input: RefreshTokenInput!) { refreshToken(refreshToken: $input) { activeSession { sessionId } } }",
-            "variables": {
-                "input": {
-                    "refreshToken": refresh_token
-                }
-            }
-        }))
-        .send()
-        .await
-    {
-        Ok(response) => response,
-        Err(_) => return item("Failed (Network Connection)", None),
-    };
-
-    let status = response.status();
-    let body = response.text().await.unwrap_or_default();
-
-    if !status.is_success() || body.is_empty() {
-        return fallback_region(client)
-            .await
-            .unwrap_or_else(|| item(format!("Failed (GraphQL: {status})"), None));
-    }
-
-    let Ok(data) = serde_json::from_str::<Value>(&body) else {
-        return fallback_region(client)
-            .await
-            .unwrap_or_else(|| item("Failed (Invalid GraphQL Response)", None));
-    };
-
-    let Some(region) = find_string(&data, "countryCode") else {
-        return fallback_region(client).await.unwrap_or_else(|| item("No", None));
-    };
-
-    if region == "JP" {
-        return UnlockItem::checked_region(DISNEY_NAME, "Yes", region);
-    }
-
-    if unavailable {
-        return item("No", None);
-    }
-
-    match find_bool(&data, "inSupportedLocation") {
-        Some(true) => UnlockItem::checked_region(DISNEY_NAME, "Yes", region),
-        Some(false) => item(
-            "Soon",
-            Some(format!("{}（即将上线）", UnlockItem::region_label(region))),
-        ),
-        None => item(format!("Failed (Unknown region status for {region})"), None),
-    }
-}
-
-async fn get_assertion(client: &Client) -> Result<String, UnlockItem> {
-    let response = client
+    // Unauthenticated endpoint-availability probe: no third-party Bearer
+    // credentials are embedded in source. An auth wall (401/403) downgrades
+    // the result to Unknown/Blocked instead of guessing availability.
+    match client
         .post(DEVICE_URL)
-        .header("authorization", AUTH_HEADER)
         .json(&json!({
             "deviceFamily": "browser",
             "applicationRuntime": "chrome",
@@ -108,73 +85,16 @@ async fn get_assertion(client: &Client) -> Result<String, UnlockItem> {
         }))
         .send()
         .await
-        .map_err(|_| item("Failed (Network Connection)", None))?;
-
-    if response.status() == StatusCode::FORBIDDEN {
-        return Err(item("No (IP Banned By Disney+)", None));
+    {
+        Ok(response) => {
+            let status = response.status();
+            let body = crate::utils::read_text_limited(response, crate::utils::MAX_UNLOCK_BODY_BYTES)
+                .await
+                .unwrap_or_default();
+            parse_disney_response(status, DEVICE_URL, &body)
+        }
+        Err(_) => item(UnlockState::Failed, None, Some("Network connection failed")),
     }
-
-    response
-        .json::<DeviceResponse>()
-        .await
-        .map(|data| data.assertion)
-        .map_err(|_| item("Failed (Cannot extract assertion)", None))
-}
-
-async fn get_refresh_token(client: &Client, assertion: &str) -> Result<String, UnlockItem> {
-    let response = client
-        .post(TOKEN_URL)
-        .header("authorization", AUTH_HEADER)
-        .form(&[
-            ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
-            ("latitude", "0"),
-            ("longitude", "0"),
-            ("platform", "browser"),
-            ("subject_token", assertion),
-            ("subject_token_type", "urn:bamtech:params:oauth:token-type:device"),
-        ])
-        .send()
-        .await
-        .map_err(|_| item("Failed (Network Connection)", None))?;
-
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|_| item("Failed (Cannot read token response)", None))?;
-
-    if status == StatusCode::FORBIDDEN || body.contains("forbidden-location") || body.contains("403 ERROR") {
-        return Err(item("No (IP Banned By Disney+)", None));
-    }
-
-    serde_json::from_str::<TokenResponse>(&body)
-        .map(|data| data.refresh_token)
-        .map_err(|_| item(format!("Failed (Cannot extract refresh token: {status})"), None))
-}
-
-async fn is_unavailable(client: &Client) -> bool {
-    client.get("https://disneyplus.com").send().await.is_ok_and(|response| {
-        let url = response.url().as_str();
-        url.contains("preview") || url.contains("unavailable")
-    })
-}
-
-async fn fallback_region(client: &Client) -> Option<UnlockItem> {
-    let body = client
-        .get("https://www.disneyplus.com/")
-        .send()
-        .await
-        .ok()?
-        .text()
-        .await
-        .ok()?;
-
-    let region = extract_quoted_field(&body, "region")?;
-
-    Some(item(
-        "Yes",
-        Some(format!("{} (from main page)", UnlockItem::region_label(region))),
-    ))
 }
 
 fn find_string<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -200,5 +120,53 @@ fn find_bool(value: &Value, key: &str) -> Option<bool> {
         Value::Array(array) => array.iter().find_map(|v| find_bool(v, key)),
 
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disney_unlocked_with_country_and_supported_location() {
+        // No JP shortcut: any region with inSupportedLocation=true unlocks.
+        let body = r#"{"data":{"refreshToken":{"activeSession":{"sessionId":"x","countryCode":"DE","inSupportedLocation":true}}}}"#;
+        let item = parse_disney_response(StatusCode::OK, DEVICE_URL, body);
+        assert_eq!(item.state, UnlockState::Unlocked);
+        assert!(item.region.is_some_and(|r| r.contains("DE")));
+    }
+
+    #[test]
+    fn disney_blocked_on_forbidden() {
+        let item = parse_disney_response(StatusCode::FORBIDDEN, DEVICE_URL, "");
+        assert_eq!(item.state, UnlockState::Blocked);
+    }
+
+    #[test]
+    fn disney_unknown_on_auth_wall() {
+        // A 401 auth wall prevents verification; degrade honestly to Unknown.
+        let item = parse_disney_response(StatusCode::UNAUTHORIZED, DEVICE_URL, "");
+        assert_eq!(item.state, UnlockState::Unknown);
+    }
+
+    #[test]
+    fn disney_unknown_when_session_cannot_confirm() {
+        // Missing inSupportedLocation must degrade to Unknown, never Yes/No.
+        let body = r#"{"data":{"refreshToken":{"activeSession":{"sessionId":"x","countryCode":"JP"}}}}"#;
+        let item = parse_disney_response(StatusCode::OK, DEVICE_URL, body);
+        assert_eq!(item.state, UnlockState::Unknown);
+    }
+
+    #[test]
+    fn disney_restricted_when_not_launched() {
+        let body = r#"{"data":{"refreshToken":{"activeSession":{"sessionId":"x","countryCode":"FR","inSupportedLocation":false}}}}"#;
+        let item = parse_disney_response(StatusCode::OK, DEVICE_URL, body);
+        assert_eq!(item.state, UnlockState::Restricted);
+    }
+
+    #[test]
+    fn disney_failed_on_network_error_status() {
+        let item = parse_disney_response(StatusCode::BAD_GATEWAY, DEVICE_URL, "");
+        assert_eq!(item.state, UnlockState::Failed);
     }
 }

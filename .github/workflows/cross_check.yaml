@@ -14,6 +14,7 @@ env:
 
 jobs:
   cargo-check:
+    timeout-minutes: 30
     # Treat all Rust compiler warnings as errors
     env:
       RUSTFLAGS: '-D warnings'
@@ -30,10 +31,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install Rust Stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
         with:
           targets: ${{ matrix.target }}
 
@@ -41,22 +44,22 @@ jobs:
         run: rustup target add ${{ matrix.target }}
 
       - name: Install Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         name: Install pnpm
         with:
           run_install: false
 
       - name: Pnpm install and check
         run: |
-          pnpm i
+          pnpm install --frozen-lockfile
           pnpm run prebuild ${{ matrix.target }}
 
       - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
           save-if: false
@@ -64,4 +67,4 @@ jobs:
       - name: Cargo Check (deny warnings)
         working-directory: src-tauri
         run: |
-          cargo check --target ${{ matrix.target }} --workspace --all-features
+          cargo check --locked --target ${{ matrix.target }} --workspace --all-features

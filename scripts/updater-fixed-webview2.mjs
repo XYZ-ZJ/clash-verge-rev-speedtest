@@ -1,5 +1,6 @@
 import { context, getOctokit } from '@actions/github'
 
+import { fetchSignature, upsertReleaseAsset } from './lib/updater-helpers.mjs'
 import { resolveUpdateLog } from './updatelog.mjs'
 
 const UPDATE_TAG_NAME = 'updater'
@@ -40,7 +41,7 @@ async function resolveUpdater() {
       updateData.platforms['windows-x86_64'].url = browser_download_url
     }
     if (name.endsWith('x64_fixed_webview2-setup.exe.sig')) {
-      const sig = await getSignature(browser_download_url)
+      const sig = await fetchSignature(browser_download_url)
       updateData.platforms['windows-x86_64'].signature = sig
     }
 
@@ -49,7 +50,7 @@ async function resolveUpdater() {
       updateData.platforms['windows-i686'].url = browser_download_url
     }
     if (name.endsWith('x86_fixed_webview2-setup.exe.sig')) {
-      const sig = await getSignature(browser_download_url)
+      const sig = await fetchSignature(browser_download_url)
       updateData.platforms['windows-x86'].signature = sig
       updateData.platforms['windows-i686'].signature = sig
     }
@@ -58,7 +59,7 @@ async function resolveUpdater() {
       updateData.platforms['windows-aarch64'].url = browser_download_url
     }
     if (name.endsWith('arm64_fixed_webview2-setup.exe.sig')) {
-      const sig = await getSignature(browser_download_url)
+      const sig = await fetchSignature(browser_download_url)
       updateData.platforms['windows-aarch64'].signature = sig
     }
   })
@@ -109,46 +110,21 @@ async function resolveUpdater() {
     }
   }
 
-  for (const asset of updateRelease.assets) {
-    if (asset.name === UPDATE_JSON_FILE) {
-      await github.rest.repos.deleteReleaseAsset({
-        ...options,
-        asset_id: asset.id,
-      })
-    }
-
-    if (asset.name === UPDATE_JSON_PROXY) {
-      await github.rest.repos
-        .deleteReleaseAsset({ ...options, asset_id: asset.id })
-        .catch(console.error) // do not break the pipeline
-    }
-  }
-
-  await github.rest.repos.uploadReleaseAsset({
+  await upsertReleaseAsset({
+    github,
     ...options,
-    release_id: updateRelease.id,
-    name: UPDATE_JSON_FILE,
+    releaseId: updateRelease.id,
+    assetName: UPDATE_JSON_FILE,
     data: JSON.stringify(updateData, null, 2),
   })
 
-  await github.rest.repos.uploadReleaseAsset({
+  await upsertReleaseAsset({
+    github,
     ...options,
-    release_id: updateRelease.id,
-    name: UPDATE_JSON_PROXY,
+    releaseId: updateRelease.id,
+    assetName: UPDATE_JSON_PROXY,
     data: JSON.stringify(updateDataNew, null, 2),
-  })
-}
-
-async function getSignature(url) {
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: { 'Content-Type': 'application/octet-stream' },
-  })
-  if (!response.ok) {
-    throw new Error(`Failed to fetch signature ${url}: ${response.status}`)
-  }
-
-  return response.text()
+  }).catch(console.error) // do not break the pipeline
 }
 
 resolveUpdater().catch((error) => {

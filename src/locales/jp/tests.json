@@ -50,12 +50,32 @@
       "actions": {
         "testing": "テスト中..."
       },
+      "badges": {
+        "experimental": "Experimental"
+      },
       "empty": "アンロックテスト項目はありません",
       "messages": {
         "detectionFailedWithName": "{{name}} の検出に失敗しました",
         "detectionTimeout": "Detection timeout or failed"
       },
-      "title": "ロック解除テスト"
+      "notices": {
+        "splitRouting": "Probes use the active proxy port; results may differ from rule-routed service exits."
+      },
+      "states": {
+        "pending": "Pending",
+        "unlocked": "Unlocked",
+        "blocked": "Blocked",
+        "ipv4Only": "IPv4 Only",
+        "restricted": "Restricted",
+        "failed": "Failed",
+        "unknown": "Unknown"
+      },
+      "title": "ロック解除テスト",
+      "types": {
+        "native": "Native",
+        "suspectedDns": "Suspected DNS",
+        "unknown": "Unknown"
+      }
     }
   }
 }

@@ -124,7 +124,9 @@ const ConnectionsPage = () => {
       )
     })
 
-    return orderFunc ? orderFunc(matchConns) : matchConns
+    // orderFunctionMap always resolves for a valid OrderKey; copy before
+    // sorting so the store snapshot is never mutated in place.
+    return orderFunc(matchConns)
   }, [selectedConnections, isTableLayout, hasSearch, match, curOrderOpt])
 
   const displayRows = useConnectionRowViews(
@@ -196,6 +198,11 @@ const ConnectionsPage = () => {
           <IconButton
             color="inherit"
             size="small"
+            aria-label={
+              isTableLayout
+                ? t('shared.actions.listView')
+                : t('shared.actions.tableView')
+            }
             onClick={() =>
               setSetting((o) =>
                 o?.layout !== 'table'

@@ -360,7 +360,9 @@ export const GroupsEditorViewer = (props: Props) => {
       'proxy-groups': IProxyGroupConfig[]
     } | null
 
-    const originProxiesObj = parseYamlSafe(data) as { proxies: [] } | null
+    const originProxiesObj = parseYamlSafe(data) as {
+      proxies: (string | { name?: string })[]
+    } | null
     const originProxies = originProxiesObj?.proxies || []
     const moreProxiesObj = parseYamlSafe(
       proxiesData,
@@ -369,19 +371,20 @@ export const GroupsEditorViewer = (props: Props) => {
     const moreAppendProxies = moreProxiesObj?.append || []
     const moreDeleteProxies = normalizeDeleteSeq(moreProxiesObj?.delete)
 
-    const proxies = morePrependProxies.concat(
-      originProxies.filter((proxy: any) => {
+    const proxies: (string | { name?: string })[] = [
+      ...morePrependProxies,
+      ...originProxies.filter((proxy) => {
         const proxyName =
           typeof proxy === 'string'
             ? proxy
             : (proxy?.name as string | undefined)
         return proxyName ? !moreDeleteProxies.includes(proxyName) : true
       }),
-      moreAppendProxies,
-    )
+      ...moreAppendProxies,
+    ]
 
     const proxyNames = proxies
-      .map((proxy: any) =>
+      .map((proxy) =>
         typeof proxy === 'string' ? proxy : (proxy?.name as string | undefined),
       )
       .filter(

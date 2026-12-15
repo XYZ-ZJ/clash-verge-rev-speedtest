@@ -15,9 +15,11 @@ const parseStringFlag = (value: unknown) => {
   return normalized === '1' || normalized === 'true' || normalized === 'yes'
 }
 
+type DebugWindow = Window & { __VERGE_ENABLE_DEBUG_LOGS__?: boolean }
+
 const readGlobalFlag = (): boolean | null => {
   if (typeof window === 'undefined') return null
-  const flag = (window as any).__VERGE_ENABLE_DEBUG_LOGS__
+  const flag = (window as DebugWindow).__VERGE_ENABLE_DEBUG_LOGS__
   return typeof flag === 'boolean' ? flag : null
 }
 
@@ -47,7 +49,7 @@ const computeDebugEnabled = (): boolean => {
 const isDebugLoggingEnabled = () =>
   cachedDebugEnabled ?? (cachedDebugEnabled = computeDebugEnabled())
 
-export const debugLog = (...args: any[]) => {
+export const debugLog = (...args: unknown[]) => {
   if (!isDebugLoggingEnabled()) return
   console.log(...args)
 }

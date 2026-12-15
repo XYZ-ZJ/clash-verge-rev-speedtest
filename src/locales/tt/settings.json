@@ -173,10 +173,18 @@
           "copyEnvType": "Env төрен күчереп алу",
           "startPage": "Баш бит",
           "startupScript": "Башлану скрипты",
+          "ipRiskQuery": "IP Risk Query",
           "themeSetting": "Тема көйләүләре",
           "layoutSetting": "Расположение көйләүләре",
           "misc": "Өстәмә көйләүләр",
           "hotkeySetting": "Клавиатура төймәләре (hotkey) көйләүләре"
+        },
+        "ipRiskKeys": {
+          "title": "IP Risk Source Keys",
+          "dbipHint": "A BYOK key is required for DB-IP to run",
+          "configured": "Configured",
+          "notConfigured": "Not configured",
+          "keyPlaceholder": "API key"
         }
       },
       "advanced": {
@@ -668,6 +676,7 @@
       "fields": {
         "authMode": "Authentication Mode",
         "bearerKey": "Bearer Key",
+        "maskedToken": "Masked Token",
         "localPort": "Local Port (1024-65535)",
         "onboardingPrompt": "Auto-Generated Onboarding Prompt",
         "auditLog": "Recent MCP Audit Log"
@@ -685,13 +694,22 @@
       "actions": {
         "regenerateKey": "Regenerate Key",
         "apply": "Apply",
-        "copyPrompt": "Copy Prompt"
+        "copyPrompt": "Copy Prompt",
+        "copyToken": "Copy Token"
       },
       "notifications": {
         "invalidPort": "MCP port must be between 1024 and 65535",
         "portUpdated": "MCP port updated",
         "keyRegenerated": "MCP key regenerated",
-        "promptCopied": "Copied MCP onboarding prompt"
+        "promptCopied": "Copied MCP onboarding prompt",
+        "tokenCopied": "MCP token copied to clipboard"
+      },
+      "warnings": {
+        "noneMode": "In No Key mode, any local process can read configuration info. Only Read tools are enabled."
+      },
+      "confirmNone": {
+        "title": "Switch to No Key Mode?",
+        "description": "Any local process can read configuration info. Only Read tools will be enabled. Do you want to continue?"
       },
       "audit": {
         "ok": "OK",

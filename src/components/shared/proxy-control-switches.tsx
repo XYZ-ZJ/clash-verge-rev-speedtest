@@ -71,9 +71,9 @@ const SwitchRow = ({
       .then((applied) => {
         if (applied === false) setChecked(active)
       })
-      .catch((err: any) => {
+      .catch((err: unknown) => {
         setChecked(active)
-        onError?.(err)
+        onError?.(err instanceof Error ? err : new Error(String(err)))
       })
       .finally(() => {
         pendingRef.current = false

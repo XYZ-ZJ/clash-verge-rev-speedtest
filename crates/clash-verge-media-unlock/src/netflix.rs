@@ -1,76 +1,80 @@
 use std::time::Duration;
 
 use reqwest::{Client, StatusCode};
-use serde::Deserialize;
 
 use clash_verge_logging::{Type, logging};
 
-use super::UnlockItem;
+use super::{UnlockItem, types::UnlockState};
 
 pub(crate) const NETFLIX_NAME: &str = "Netflix";
 
-// lib.rs wraps every checker in a 15s budget (`CHECK_BUDGET`); a per-request
-// timeout above that ceiling is dead configuration, so stay just under it.
-const TIMEOUT: Duration = Duration::from_secs(14);
+// lib.rs wraps every checker in a shared budget (`CHECK_BUDGET`); a
+// per-request timeout above that ceiling is dead configuration.
+const TIMEOUT: Duration = Duration::from_secs(7);
 
-#[derive(Deserialize)]
-struct FastResponse {
-    targets: Vec<FastTarget>,
+const TITLE_IDS: [&str; 2] = ["81280792", "70143836"];
+
+fn item(state: UnlockState, reason: Option<&str>) -> UnlockItem {
+    UnlockItem::with_result(NETFLIX_NAME, state, None, reason.map(str::to_owned))
 }
 
-#[derive(Deserialize)]
-struct FastTarget {
-    location: FastLocation,
-}
-
-#[derive(Deserialize)]
-struct FastLocation {
-    country: String,
-}
-
-fn item(status: impl Into<String>) -> UnlockItem {
-    UnlockItem::checked(NETFLIX_NAME, status, None)
+/// Pure classification of a single Netflix title-page response.
+pub(crate) fn parse_netflix_response(status: StatusCode, _url: &str, _body: &str) -> UnlockItem {
+    match status {
+        StatusCode::FORBIDDEN | StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS => {
+            item(UnlockState::Blocked, Some("IP banned or region blocked by Netflix"))
+        }
+        StatusCode::NOT_FOUND => item(
+            UnlockState::Restricted,
+            Some("Originals Only: title catalog restricted for this region"),
+        ),
+        s if s.is_success() => item(
+            UnlockState::Unlocked,
+            Some("Title page reachable; domain reachability does not guarantee full catalog access"),
+        ),
+        _ => item(UnlockState::Failed, Some("Unexpected Netflix title response")),
+    }
 }
 
 pub(super) async fn check_netflix(client: &Client) -> UnlockItem {
-    let cdn = check_netflix_cdn(client).await;
-    if cdn.status == "Yes" || cdn.status.starts_with("No") {
-        return cdn;
+    // Always verify concrete title endpoints; CDN reachability alone never
+    // counts as an unlock signal.
+    let mut results = Vec::with_capacity(TITLE_IDS.len());
+    for id in TITLE_IDS {
+        let url = format!("https://www.netflix.com/title/{id}");
+        match client.get(&url).timeout(TIMEOUT).send().await {
+            Ok(response) => {
+                let status = response.status();
+                let body = super::utils::read_text_limited(response, super::utils::MAX_UNLOCK_BODY_BYTES)
+                    .await
+                    .unwrap_or_default();
+                results.push(parse_netflix_response(status, &url, &body));
+            }
+            Err(e) => {
+                logging!(error, Type::Network, "Netflix title probe failed: {e}");
+                results.push(item(UnlockState::Failed, Some("Network connection failed")));
+            }
+        }
     }
 
-    let (r1, r2) = tokio::join!(check_title(client, "81280792"), check_title(client, "70143836"));
-    let s1 = r1.ok();
-    let s2 = r2.ok();
+    let states: Vec<UnlockState> = results.iter().map(|r| r.state).collect();
 
-    if s1 == Some(StatusCode::FORBIDDEN) || s2 == Some(StatusCode::FORBIDDEN) {
-        return item("No");
+    if states.contains(&UnlockState::Blocked) {
+        return item(UnlockState::Blocked, Some("IP banned or region blocked by Netflix"));
     }
 
-    if [s1, s2]
-        .into_iter()
-        .flatten()
-        .any(|s| matches!(s, StatusCode::OK | StatusCode::MOVED_PERMANENTLY))
-    {
+    if states.iter().all(|s| *s == UnlockState::Restricted) {
+        return item(
+            UnlockState::Restricted,
+            Some("Originals Only: only Netflix Originals available in this region"),
+        );
+    }
+
+    if states.contains(&UnlockState::Unlocked) {
         return check_region(client).await;
     }
 
-    if s1 == Some(StatusCode::NOT_FOUND) && s2 == Some(StatusCode::NOT_FOUND) {
-        return item("Originals Only");
-    }
-
-    match (s1, s2) {
-        (Some(status1), Some(status2)) => item(format!("Failed (状态码: {status1}_{status2})")),
-        _ => item("Failed"),
-    }
-}
-
-async fn check_title(client: &Client, id: &str) -> reqwest::Result<StatusCode> {
-    client
-        .get(format!("https://www.netflix.com/title/{id}"))
-        .timeout(TIMEOUT)
-        .send()
-        .await
-        .map(|res| res.status())
+    item(UnlockState::Failed, Some("Netflix title probes failed"))
 }
 
 fn parse_country_segment(candidate: &str) -> Option<&str> {
@@ -94,8 +98,11 @@ async fn check_region(client: &Client) -> UnlockItem {
     {
         Ok(res) => res,
         Err(e) => {
-            logging!(error, Type::Network, "获取 Netflix 区域信息失败: {e}");
-            return item("Yes (但无法获取区域)");
+            logging!(error, Type::Network, "Netflix region probe failed: {e}");
+            return item(
+                UnlockState::Unlocked,
+                Some("Titles reachable but region could not be resolved"),
+            );
         }
     };
 
@@ -113,38 +120,52 @@ async fn check_region(client: &Client) -> UnlockItem {
         .or_else(|| response.url().path().split('/').nth(1).and_then(parse_country_segment));
 
     match region {
-        Some(code) => UnlockItem::checked_region(NETFLIX_NAME, "Yes", code),
-        None => item("Yes"),
+        Some(code) => UnlockItem::with_result(
+            NETFLIX_NAME,
+            UnlockState::Unlocked,
+            Some(UnlockItem::region_label(code)),
+            Some("Title page reachable; region resolved from response headers".to_owned()),
+        ),
+        None => item(
+            UnlockState::Unlocked,
+            Some("Titles reachable but region could not be resolved"),
+        ),
     }
 }
 
-async fn check_netflix_cdn(client: &Client) -> UnlockItem {
-    let response = match client
-        .get("https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=5")
-        .timeout(TIMEOUT)
-        .send()
-        .await
-    {
-        Ok(res) => res,
-        Err(e) => {
-            logging!(error, Type::Network, "Fast.com API 请求失败: {e}");
-            return item("Failed (CDN API)");
-        }
-    };
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    if response.status() == StatusCode::FORBIDDEN {
-        return item("No (IP Banned By Netflix)");
+    #[test]
+    fn netflix_unlocked_on_success_title_page() {
+        let item = parse_netflix_response(
+            StatusCode::OK,
+            "https://www.netflix.com/title/81280792",
+            "<html></html>",
+        );
+        assert_eq!(item.state, UnlockState::Unlocked);
+        assert_eq!(item.status, "Yes");
     }
 
-    match response.json::<FastResponse>().await {
-        Ok(data) => data
-            .targets
-            .first()
-            .map(|target| UnlockItem::checked_region(NETFLIX_NAME, "Yes", &target.location.country))
-            .unwrap_or_else(|| item("Unknown")),
-        Err(e) => {
-            logging!(error, Type::Network, "解析 Fast.com API 响应失败: {e}");
-            item("Failed (解析错误)")
-        }
+    #[test]
+    fn netflix_blocked_on_forbidden() {
+        let item = parse_netflix_response(StatusCode::FORBIDDEN, "https://www.netflix.com/title/81280792", "");
+        assert_eq!(item.state, UnlockState::Blocked);
+        assert_eq!(item.status, "No");
+    }
+
+    #[test]
+    fn netflix_restricted_on_originals_only() {
+        // 404 on both titles means Originals Only, not a network failure.
+        let item = parse_netflix_response(StatusCode::NOT_FOUND, "https://www.netflix.com/title/70143836", "");
+        assert_eq!(item.state, UnlockState::Restricted);
+        assert_eq!(item.status, "Restricted");
+    }
+
+    #[test]
+    fn netflix_failed_on_server_error() {
+        let item = parse_netflix_response(StatusCode::BAD_GATEWAY, "https://www.netflix.com/title/81280792", "");
+        assert_eq!(item.state, UnlockState::Failed);
     }
 }

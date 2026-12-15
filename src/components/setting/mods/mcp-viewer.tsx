@@ -1,8 +1,14 @@
 import { ContentCopyRounded, RefreshRounded } from '@mui/icons-material'
 import {
+  Alert,
   Box,
   Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   List,
   ListItem,
   ListItemText,
@@ -36,6 +42,7 @@ export function McpViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const [status, setStatus] = useState<McpRuntimeStatus | null>(null)
   const [onboarding, setOnboarding] = useState<McpOnboardingInfo | null>(null)
   const [portInput, setPortInput] = useState('28890')
+  const [confirmNoneMode, setConfirmNoneMode] = useState(false)
 
   const refreshAll = useCallback(async () => {
     try {
@@ -61,7 +68,7 @@ export function McpViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
   const onToggleMcp = useLockFn(async (enabled: boolean) => {
     try {
-      const mode = verge?.mcp_auth_mode ?? 'none'
+      const mode = verge?.mcp_auth_mode ?? 'token'
       if (enabled && mode === 'token') {
         await ensureMcpKey()
       }
@@ -72,13 +79,36 @@ export function McpViewer({ ref }: { ref?: Ref<DialogRef> }) {
     }
   })
 
-  const onChangeAuthMode = useLockFn(async (mode: string) => {
+  const applyAuthMode = useLockFn(async (mode: string) => {
     try {
       if (mode === 'token') {
         await ensureMcpKey()
       }
       await patchVerge({ mcp_auth_mode: mode })
       await refreshAll()
+    } catch (err) {
+      showNotice.error(err)
+    }
+  })
+
+  const onSelectAuthMode = (mode: string) => {
+    if (mode === 'none') {
+      setConfirmNoneMode(true)
+      return
+    }
+    void applyAuthMode(mode)
+  }
+
+  const onConfirmNoneMode = useLockFn(async () => {
+    setConfirmNoneMode(false)
+    await applyAuthMode('none')
+  })
+
+  const onCopyToken = useLockFn(async () => {
+    try {
+      const key = await ensureMcpKey()
+      await navigator.clipboard.writeText(key)
+      showNotice.success('settings.modals.mcp.notifications.tokenCopied')
     } catch (err) {
       showNotice.error(err)
     }
@@ -143,7 +173,7 @@ export function McpViewer({ ref }: { ref?: Ref<DialogRef> }) {
   }, [])
 
   const enabled = verge?.enable_mcp_server ?? false
-  const authMode = verge?.mcp_auth_mode ?? 'none'
+  const authMode = verge?.mcp_auth_mode ?? 'token'
   const allowHighRisk = verge?.mcp_allow_high_risk ?? false
   const bridgeDiscovery = verge?.enable_mcp_bridge_discovery ?? false
 
@@ -194,7 +224,7 @@ export function McpViewer({ ref }: { ref?: Ref<DialogRef> }) {
           <Select
             size="small"
             value={authMode}
-            onChange={(e) => void onChangeAuthMode(e.target.value)}
+            onChange={(e) => onSelectAuthMode(e.target.value)}
             sx={{ minWidth: 140 }}
           >
             <MenuItem value="none">
@@ -206,19 +236,42 @@ export function McpViewer({ ref }: { ref?: Ref<DialogRef> }) {
           </Select>
         </ListItem>
 
+        {authMode === 'none' && (
+          <Alert severity="warning" sx={{ mb: 1 }}>
+            {t('settings.modals.mcp.warnings.noneMode')}
+          </Alert>
+        )}
+
         {authMode === 'token' && (
           <ListItem>
             <ListItemText
               primary={t('settings.modals.mcp.fields.bearerKey')}
               secondary={t('settings.modals.mcp.descriptions.bearerKey')}
             />
-            <Button
-              size="small"
-              startIcon={<RefreshRounded />}
-              onClick={() => void onRegenerateKey()}
-            >
-              {t('settings.modals.mcp.actions.regenerateKey')}
-            </Button>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <TextField
+                size="small"
+                label={t('settings.modals.mcp.fields.maskedToken')}
+                value={status?.maskedToken || '****'}
+                slotProps={{ input: { readOnly: true } }}
+                sx={{ width: 160, fontFamily: 'monospace' }}
+              />
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<ContentCopyRounded />}
+                onClick={() => void onCopyToken()}
+              >
+                {t('settings.modals.mcp.actions.copyToken')}
+              </Button>
+              <Button
+                size="small"
+                startIcon={<RefreshRounded />}
+                onClick={() => void onRegenerateKey()}
+              >
+                {t('settings.modals.mcp.actions.regenerateKey')}
+              </Button>
+            </Stack>
           </ListItem>
         )}
 
@@ -320,6 +373,23 @@ export function McpViewer({ ref }: { ref?: Ref<DialogRef> }) {
           </List>
         </Box>
       )}
+
+      <Dialog open={confirmNoneMode} onClose={() => setConfirmNoneMode(false)}>
+        <DialogTitle>{t('settings.modals.mcp.confirmNone.title')}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {t('settings.modals.mcp.confirmNone.description')}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmNoneMode(false)}>
+            {t('shared.actions.cancel')}
+          </Button>
+          <Button variant="contained" onClick={() => void onConfirmNoneMode()}>
+            {t('shared.actions.confirm')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </BaseDialog>
   )
 }

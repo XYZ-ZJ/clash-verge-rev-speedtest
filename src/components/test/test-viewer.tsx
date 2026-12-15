@@ -140,7 +140,7 @@ export const TestViewer = forwardRef<TestViewerRef, Props>(
           setOpen(false)
           setLoading(false)
           scheduleReset()
-        } catch (err: any) {
+        } catch (err: unknown) {
           showNotice.error('tests.modals.test.errors.saveFailed', err)
           setLoading(false)
         }

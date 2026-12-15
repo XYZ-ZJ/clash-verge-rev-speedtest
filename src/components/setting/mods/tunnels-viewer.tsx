@@ -186,7 +186,7 @@ export const TunnelsViewer = forwardRef<TunnelsViewerRef>((_, ref) => {
       await mutateClash()
       showNotice.success('shared.feedback.notifications.common.saveSuccess')
       setOpen(false)
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err)
     }
   }

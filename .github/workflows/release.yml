@@ -41,11 +41,12 @@ jobs:
       release_id: ${{ steps.draft.outputs.id }}
     steps:
       - name: Checkout trusted release tooling
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: refs/heads/dev
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
       - name: Validate source and publish the approved snapshot
@@ -85,9 +86,10 @@ jobs:
       ]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare_release.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Group changelog platforms
         run: bash ./scripts-workflow/group_platforms.sh
@@ -189,18 +191,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare_release.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Install Rust Stable
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
         with:
           toolchain: '1.99.1'
           targets: ${{ matrix.target }}
 
       - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/dev' }}
           prefix-key: 'v1-rust'
@@ -216,24 +219,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxslt1.1 libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         name: Install pnpm
         with:
           run_install: false
 
       - name: Install Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
           cache: 'pnpm'
 
       - name: Pnpm install and check
         run: |
-          pnpm i
+          pnpm install --frozen-lockfile
           pnpm run prebuild ${{ matrix.target }}
 
       - name: Tauri build
-        uses: tauri-apps/tauri-action@v1.0.0
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
         env:
           NODE_OPTIONS: '--max_old_space_size=4096'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -258,19 +261,19 @@ jobs:
 
       - name: Attest Windows bundles
         if: matrix.os == 'windows-latest'
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: target/${{ matrix.target }}/release/bundle/nsis/*setup*
 
       - name: Attest macOS bundles
         if: matrix.os == 'macos-latest'
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: target/${{ matrix.target }}/release/bundle/dmg/*.dmg
 
       - name: Attest Linux bundles
         if: matrix.os == 'ubuntu-22.04'
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: |
             target/${{ matrix.target }}/release/bundle/deb/*.deb
@@ -299,18 +302,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare_release.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Install Rust Stable
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
         with:
           toolchain: '1.99.1'
           targets: ${{ matrix.target }}
 
       - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/dev' }}
           prefix-key: 'v1-rust'
@@ -321,19 +325,19 @@ jobs:
           cache-workspace-crates: true
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           run_install: false
 
       - name: Install Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
           cache: 'pnpm'
 
       - name: Pnpm install and check
         run: |
-          pnpm i
+          pnpm install --frozen-lockfile
           pnpm run prebuild ${{ matrix.target }}
 
       - name: 'Setup for linux'
@@ -397,7 +401,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
 
       - name: Attest Linux bundles
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: |
             target/${{ matrix.target }}/release/bundle/deb/*.deb
@@ -434,18 +438,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare_release.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Install Rust Stable
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
         with:
           toolchain: '1.99.1'
           targets: ${{ matrix.target }}
 
       - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/dev' }}
           prefix-key: 'v1-rust'
@@ -455,31 +460,45 @@ jobs:
           cache-all-crates: true
           cache-workspace-crates: true
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         name: Install pnpm
         with:
           run_install: false
 
       - name: Install Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
           cache: 'pnpm'
 
       - name: Pnpm install and check
         run: |
-          pnpm i
+          pnpm install --frozen-lockfile
           pnpm run prebuild ${{ matrix.target }}
 
       - name: Download WebView2 Runtime
         run: |
-          invoke-webrequest -uri https://github.com/westinyang/WebView2RuntimeArchive/releases/download/133.0.3065.92/Microsoft.WebView2.FixedVersionRuntime.133.0.3065.92.${{ matrix.arch }}.cab -outfile Microsoft.WebView2.FixedVersionRuntime.133.0.3065.92.${{ matrix.arch }}.cab
-          Expand .\Microsoft.WebView2.FixedVersionRuntime.133.0.3065.92.${{ matrix.arch }}.cab -F:* ./src-tauri
+          $manifest = Get-Content .\scripts\sidecars.manifest.json -Raw | ConvertFrom-Json
+          $arch = '${{ matrix.arch }}'
+          $version = $manifest.resources.webview2.version
+          $url = $manifest.resources.webview2.urlTemplate.Replace('{arch}', $arch)
+          $expectedSha = $manifest.resources.webview2.sha256.$arch
+          if (-not $expectedSha -or $expectedSha -notmatch '^[0-9a-fA-F]{64}$') {
+            throw "Missing or invalid WebView2 SHA-256 in sidecars.manifest.json for arch '$arch'"
+          }
+          $cabFile = "Microsoft.WebView2.FixedVersionRuntime.$version.$arch.cab"
+          Invoke-WebRequest -Uri $url -OutFile $cabFile
+          $actualSha = (Get-FileHash -Path $cabFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -ne $expectedSha.ToLowerInvariant()) {
+            Remove-Item $cabFile -Force -ErrorAction SilentlyContinue
+            throw "WebView2 SHA-256 mismatch for ${arch}: expected $expectedSha, got $actualSha"
+          }
+          Expand .\$cabFile -F:* ./src-tauri
           Remove-Item .\src-tauri\tauri.windows.conf.json
           Rename-Item .\src-tauri\webview2.${{ matrix.arch }}.json tauri.windows.conf.json
 
       - name: Tauri build
-        uses: tauri-apps/tauri-action@v1.0.0
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
         env:
           NODE_OPTIONS: '--max_old_space_size=4096'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -510,7 +529,7 @@ jobs:
           }
 
       - name: Attest Windows bundles
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: target/${{ matrix.target }}/release/bundle/nsis/*setup*
 
@@ -538,14 +557,15 @@ jobs:
       RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
       SOURCE_SHA: ${{ needs.prepare_release.outputs.source_sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: refs/heads/dev
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           run_install: false
       - name: Prepare version and changelog PR
@@ -562,22 +582,23 @@ jobs:
     needs: [update_tag]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.update_tag.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Install Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         name: Install pnpm
         with:
           run_install: false
 
       - name: Pnpm install
-        run: pnpm i
+        run: pnpm install --frozen-lockfile
 
       - name: Release updater file
         run: pnpm updater
@@ -592,22 +613,23 @@ jobs:
     needs: [update_tag, release-update]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.update_tag.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Install Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         name: Install pnpm
         with:
           run_install: false
 
       - name: Pnpm install
-        run: pnpm i
+        run: pnpm install --frozen-lockfile
 
       - name: Release updater file
         run: pnpm updater-fixed-webview2
@@ -623,9 +645,10 @@ jobs:
     needs: [update_tag, release-update]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.update_tag.outputs.source_sha }}
+          persist-credentials: false
           fetch-depth: 0
       - name: Get Version
         run: |
@@ -656,9 +679,10 @@ jobs:
       ]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.update_tag.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Group changelog platforms
         run: bash ./scripts-workflow/group_platforms.sh
@@ -669,11 +693,11 @@ jobs:
         shell: bash
 
       - name: Install Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '26.13.0'
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         name: Install pnpm
         with:
           run_install: false

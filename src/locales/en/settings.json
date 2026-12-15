@@ -173,10 +173,18 @@
           "copyEnvType": "Copy Env Type",
           "startPage": "Start Page",
           "startupScript": "Startup Script",
+          "ipRiskQuery": "IP Risk Query",
           "themeSetting": "Theme Setting",
           "layoutSetting": "Layout Setting",
           "misc": "Miscellaneous",
           "hotkeySetting": "Hotkey Setting"
+        },
+        "ipRiskKeys": {
+          "title": "IP Risk Source Keys",
+          "dbipHint": "A BYOK key is required for DB-IP to run",
+          "configured": "Configured",
+          "notConfigured": "Not configured",
+          "keyPlaceholder": "API key"
         }
       },
       "advanced": {
@@ -668,6 +676,7 @@
       "fields": {
         "authMode": "Authentication Mode",
         "bearerKey": "Bearer Key",
+        "maskedToken": "Masked Token",
         "localPort": "Local Port (1024-65535)",
         "onboardingPrompt": "Auto-Generated Onboarding Prompt",
         "auditLog": "Recent MCP Audit Log"
@@ -677,7 +686,7 @@
         "bearerToken": "Bearer Token"
       },
       "descriptions": {
-        "authMode": "Local no-key mode enforces strict 127.0.0.1 + Host + Origin/Referer + JSON checks",
+        "authMode": "Bearer Token is the default; No Key mode restricts tools to Read-only and enforces strict 127.0.0.1 + Host + Origin/Referer + JSON checks",
         "bearerKey": "Stored encrypted in private mcp-secret.json",
         "allowHighRisk": "JS Script editing, remote profile import, private IP probing, local backup",
         "bridgeDiscovery": "Write token into private mcp-instance.json for clash-verge-mcp Stdio Bridge"
@@ -685,13 +694,22 @@
       "actions": {
         "regenerateKey": "Regenerate Key",
         "apply": "Apply",
-        "copyPrompt": "Copy Prompt"
+        "copyPrompt": "Copy Prompt",
+        "copyToken": "Copy Token"
       },
       "notifications": {
         "invalidPort": "MCP port must be between 1024 and 65535",
         "portUpdated": "MCP port updated",
         "keyRegenerated": "MCP key regenerated",
-        "promptCopied": "Copied MCP onboarding prompt"
+        "promptCopied": "Copied MCP onboarding prompt",
+        "tokenCopied": "MCP token copied to clipboard"
+      },
+      "warnings": {
+        "noneMode": "In No Key mode, any local process can read configuration info. Only Read tools are enabled."
+      },
+      "confirmNone": {
+        "title": "Switch to No Key Mode?",
+        "description": "Any local process can read configuration info. Only Read tools will be enabled. Do you want to continue?"
       },
       "audit": {
         "ok": "OK",

@@ -57,15 +57,12 @@ const preloadConfig = async () => {
   }
 }
 
-const preloadLanguage = async (
+/** Language priority: explicit Verge config first, then the cached language,
+ * and finally the browser language as the last resort. */
+export const preloadLanguage = async (
   vergeConfig?: IVergeConfig | null,
   loadConfig: () => Promise<IVergeConfig | null> = preloadConfig,
 ) => {
-  const cachedLanguage = getCachedLanguage()
-  if (cachedLanguage) {
-    return cachedLanguage
-  }
-
   let resolvedConfig = vergeConfig
 
   if (resolvedConfig === undefined) {
@@ -80,11 +77,17 @@ const preloadLanguage = async (
     }
   }
 
+  // The config language wins over any stale cached value.
   const languageFromConfig = resolvedConfig?.language
   if (languageFromConfig) {
     const resolved = resolveLanguage(languageFromConfig)
     cacheLanguage(resolved)
     return resolved
+  }
+
+  const cachedLanguage = getCachedLanguage()
+  if (cachedLanguage) {
+    return cachedLanguage
   }
 
   const browserLanguage = resolveLanguage(

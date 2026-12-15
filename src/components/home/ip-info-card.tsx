@@ -34,6 +34,15 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { getIpInfo } from '@/services/api'
+import type { IpUsageType, RiskLevel } from '@/services/bindings'
+import {
+  IP_RISK_PREFS_EVENT,
+  acknowledgeIpPrivacy,
+  computeRemainingSeconds,
+  getBackoffDelaySeconds,
+  hasIpPrivacyAck,
+  setIpRiskEnabled,
+} from '@/services/ip-risk'
 import { useQuery } from '@/services/query-client'
 import getSystem from '@/utils/get-system'
 
@@ -69,10 +78,7 @@ const InfoItem = memo(({ label, value }: { label: string; value?: string }) => (
   </Box>
 ))
 
-const getRiskLevelText = (
-  level: 'low' | 'medium' | 'high',
-  t: (key: string) => string,
-) => {
+const getRiskLevelText = (level: RiskLevel, t: (key: string) => string) => {
   switch (level) {
     case 'low':
       return t('home.components.ipInfo.labels.riskLevelLow')
@@ -80,13 +86,30 @@ const getRiskLevelText = (
       return t('home.components.ipInfo.labels.riskLevelMedium')
     case 'high':
       return t('home.components.ipInfo.labels.riskLevelHigh')
+    case 'critical':
+      return t('home.components.ipInfo.labels.riskLevelCritical')
+    default:
+      return t('home.components.ipInfo.labels.unknown')
   }
 }
 
-const getIpTypeText = (
-  type: 'datacenter' | 'residential' | 'mobile' | 'business' | 'unknown',
-  t: (key: string) => string,
-) => {
+const getRiskLevelChipColor = (
+  level: RiskLevel,
+): 'success' | 'warning' | 'error' | 'default' => {
+  switch (level) {
+    case 'low':
+      return 'success'
+    case 'medium':
+      return 'warning'
+    case 'high':
+    case 'critical':
+      return 'error'
+    default:
+      return 'default'
+  }
+}
+
+const getIpTypeText = (type: IpUsageType, t: (key: string) => string) => {
   switch (type) {
     case 'datacenter':
       return t('home.components.ipInfo.labels.typeDatacenter')
@@ -96,6 +119,10 @@ const getIpTypeText = (
       return t('home.components.ipInfo.labels.typeMobile')
     case 'business':
       return t('home.components.ipInfo.labels.typeBusiness')
+    case 'education':
+      return t('home.components.ipInfo.labels.typeEducation')
+    case 'government':
+      return t('home.components.ipInfo.labels.typeGovernment')
     default:
       return t('home.components.ipInfo.labels.unknown')
   }
@@ -122,10 +149,12 @@ type CountDownState = XOR<
 
 interface IPInfoCardContainerProps extends React.PropsWithChildren {
   onOpenDetail?: () => void
+  /** Disables the refresh action until IP privacy consent is given. */
+  refreshDisabled?: boolean
 }
 
 const IPInfoCardContainer = forwardRef<HTMLElement, IPInfoCardContainerProps>(
-  ({ children, onOpenDetail }, ref) => {
+  ({ children, onOpenDetail, refreshDisabled = false }, ref) => {
     const { t } = useTranslation()
     const { refetch: mutate } = useIPInfo()
 
@@ -140,11 +169,20 @@ const IPInfoCardContainer = forwardRef<HTMLElement, IPInfoCardContainerProps>(
             <Tooltip
               title={t('home.components.ipInfo.detailModal.openTooltip')}
             >
-              <IconButton size="small" onClick={onOpenDetail}>
+              <IconButton
+                size="small"
+                aria-label={t('home.components.ipInfo.detailModal.openTooltip')}
+                onClick={onOpenDetail}
+              >
                 <OpenInFullOutlined fontSize="small" />
               </IconButton>
             </Tooltip>
-            <IconButton size="small" onClick={() => mutate()}>
+            <IconButton
+              size="small"
+              aria-label={t('shared.actions.refresh')}
+              onClick={() => mutate()}
+              disabled={refreshDisabled}
+            >
               <RefreshOutlined fontSize="small" />
             </IconButton>
           </Box>
@@ -164,7 +202,18 @@ export const IpInfoCard = () => {
     'ip-info-auto-refresh',
     false,
   )
+  // One-time IP privacy acknowledgement; no external egress probes may run
+  // until the user clicks one of the consent buttons below.
+  const [privacyAcked, setPrivacyAcked] = useState(hasIpPrivacyAck)
   const appWindow = useMemo(() => getCurrentWebviewWindow(), [])
+
+  // Keep the consent state in sync with preference changes made elsewhere
+  // (e.g. the Settings page or the IP Detail modal).
+  useEffect(() => {
+    const onPrefsChange = () => setPrivacyAcked(hasIpPrivacyAck())
+    window.addEventListener(IP_RISK_PREFS_EVENT, onPrefsChange)
+    return () => window.removeEventListener(IP_RISK_PREFS_EVENT, onPrefsChange)
+  }, [])
 
   // Once intersected, the card stays eligible for refresh until unmount.
   const [containerRef, hasIntersected, _resetIntersected] = useIntersection({
@@ -182,17 +231,32 @@ export const IpInfoCard = () => {
     isLoading,
     isFetching,
     refetch: mutate,
-  } = useIPInfo(autoRefresh)
+  } = useIPInfo(autoRefresh, privacyAcked)
+
+  // Consecutive auto-refresh failure count for exponential backoff.
+  const failureCountRef = useRef(0)
+  // Absolute timestamp (ms) of the next scheduled refresh; survives failed
+  // ticks so backoff delays are not immediately overwritten by the next tick.
+  const nextRefreshAtRef = useRef<number | null>(null)
+
+  // Track successful fetches (manual or auto) to reschedule the next refresh.
+  useEffect(() => {
+    const ts = ipInfo?.lastFetchTs
+    if (ts == null) return
+    nextRefreshAtRef.current = ts + IP_REFRESH_SECONDS * 1000
+    failureCountRef.current = 0
+  }, [ipInfo?.lastFetchTs])
 
   const onCountdownTick = useEffectEvent(async () => {
     const now = Date.now()
     const ts = ipInfo?.lastFetchTs
-    if (!ts) {
+    const targetTs =
+      nextRefreshAtRef.current ?? (ts ? ts + IP_REFRESH_SECONDS * 1000 : null)
+    if (targetTs === null) {
       return
     }
 
-    const elapsed = Math.floor((now - ts) / 1000)
-    const remaining = IP_REFRESH_SECONDS - elapsed
+    const remaining = computeRemainingSeconds(targetTs, now) ?? 0
 
     if (remaining <= 0) {
       if (
@@ -204,10 +268,21 @@ export const IpInfoCard = () => {
         setCountdown({ type: 'revalidating' })
         try {
           await mutate()
-        } finally {
+          // Reset the failure count and reschedule on success.
+          failureCountRef.current = 0
+          nextRefreshAtRef.current = Date.now() + IP_REFRESH_SECONDS * 1000
           setCountdown({
             type: 'countdown',
             remainingSeconds: IP_REFRESH_SECONDS,
+          })
+        } catch {
+          // Exponential backoff on failure: 30s -> 60s -> 120s -> 300s.
+          const delaySec = getBackoffDelaySeconds(failureCountRef.current)
+          failureCountRef.current += 1
+          nextRefreshAtRef.current = Date.now() + delaySec * 1000
+          setCountdown({
+            type: 'countdown',
+            remainingSeconds: delaySec,
           })
         }
       } else {
@@ -224,7 +299,8 @@ export const IpInfoCard = () => {
   const initialAutoTriggeredRef = useRef(false)
 
   useEffect(() => {
-    if (!autoRefresh) {
+    // No auto-refresh probes before the user acknowledges the privacy notice.
+    if (!autoRefresh || !privacyAcked) {
       initialAutoTriggeredRef.current = false
       return
     }
@@ -236,12 +312,26 @@ export const IpInfoCard = () => {
       !initialAutoTriggeredRef.current
     ) {
       initialAutoTriggeredRef.current = true
-      void mutate()
+      void mutate().catch(() => {
+        // Back off on initial failure instead of getting stuck retrying.
+        const delaySec = getBackoffDelaySeconds(failureCountRef.current)
+        failureCountRef.current += 1
+        nextRefreshAtRef.current = Date.now() + delaySec * 1000
+      })
     }
-  }, [autoRefresh, hasIntersected, ipInfo, error, isFetching, mutate])
+  }, [
+    autoRefresh,
+    privacyAcked,
+    hasIntersected,
+    ipInfo,
+    error,
+    isFetching,
+    mutate,
+  ])
 
   useEffect(() => {
-    if (!autoRefresh) return
+    // The countdown only ticks once egress probes are consented.
+    if (!autoRefresh || !privacyAcked) return
 
     let timer: number | null = null
 
@@ -282,11 +372,23 @@ export const IpInfoCard = () => {
       if (timer != null) clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [autoRefresh, hasIntersected])
+  }, [autoRefresh, privacyAcked, hasIntersected])
 
   const toggleShowIp = useCallback(() => {
     setShowIp((prev) => !prev)
   }, [])
+
+  // Consent handlers: persist the chosen risk-scoring mode, acknowledge the
+  // one-time privacy notice, then trigger the first egress probe.
+  const handlePrivacyConsent = useCallback(
+    (withRiskScoring: boolean) => {
+      setIpRiskEnabled(withRiskScoring)
+      acknowledgeIpPrivacy()
+      setPrivacyAcked(true)
+      void mutate()
+    },
+    [mutate],
+  )
 
   let mainElement: React.ReactElement
 
@@ -351,6 +453,56 @@ export const IpInfoCard = () => {
                 </Typography>
               }
             />
+          </Box>
+        </Box>
+      )
+      break
+    case !privacyAcked:
+      // Initial state: no external egress probes run until the user picks a
+      // consent option below.
+      mainElement = (
+        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+          <Box
+            sx={{
+              flex: 1,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              gap: 1,
+            }}
+          >
+            <Typography variant="subtitle2">
+              {t('home.components.ipInfo.detailModal.privacyTitle')}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {t('home.components.ipInfo.detailModal.privacyDescription')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {t('home.components.ipInfo.detailModal.privacyServices')}
+            </Typography>
+            <Box
+              sx={{
+                display: 'flex',
+                gap: 1,
+                mt: 1,
+                flexWrap: 'wrap',
+              }}
+            >
+              <Button
+                variant="contained"
+                size="small"
+                onClick={() => handlePrivacyConsent(true)}
+              >
+                {t('home.components.ipInfo.detailModal.privacyEnable')}
+              </Button>
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => handlePrivacyConsent(false)}
+              >
+                {t('home.components.ipInfo.detailModal.privacyDisable')}
+              </Button>
+            </Box>
           </Box>
         </Box>
       )
@@ -491,7 +643,15 @@ export const IpInfoCard = () => {
                   >
                     {showIp ? ipInfo?.ip : '••••••••••'}
                   </Typography>
-                  <IconButton size="small" onClick={toggleShowIp}>
+                  <IconButton
+                    size="small"
+                    aria-label={
+                      showIp
+                        ? t('home.components.ipInfo.detailModal.hideIp')
+                        : t('home.components.ipInfo.detailModal.showIp')
+                    }
+                    onClick={toggleShowIp}
+                  >
                     {showIp ? (
                       <VisibilityOffOutlined fontSize="small" />
                     ) : (
@@ -503,7 +663,7 @@ export const IpInfoCard = () => {
 
               <InfoItem
                 label={t('home.components.ipInfo.labels.asn')}
-                value={ipInfo?.asn ? `AS${ipInfo.asn}` : 'N/A'}
+                value={ipInfo?.asn || 'N/A'}
               />
             </Box>
 
@@ -513,18 +673,14 @@ export const IpInfoCard = () => {
                 value={ipInfo?.organization}
               />
               <InfoItem
-                label={t('home.components.ipInfo.labels.org')}
-                value={ipInfo?.asn_organization}
-              />
-              <InfoItem
                 label={t('home.components.ipInfo.labels.timezone')}
                 value={ipInfo?.timezone}
               />
             </Box>
           </Box>
 
-          {/* IP 风控值与属性显示 */}
-          {ipInfo?.risk && (
+          {/* Native multi-source risk report; never fabricated from heuristics. */}
+          {ipInfo?.riskReport && (
             <Box
               sx={{
                 my: 1,
@@ -549,30 +705,22 @@ export const IpInfoCard = () => {
                   sx={{
                     fontSize: 16,
                     color:
-                      ipInfo.risk.level === 'low'
+                      ipInfo.riskReport.headline_level === 'low'
                         ? 'success.main'
-                        : ipInfo.risk.level === 'medium'
+                        : ipInfo.riskReport.headline_level === 'medium'
                           ? 'warning.main'
-                          : 'error.main',
+                          : ipInfo.riskReport.headline_level === 'high' ||
+                              ipInfo.riskReport.headline_level === 'critical'
+                            ? 'error.main'
+                            : 'text.secondary',
                   }}
                 />
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ fontWeight: 500 }}
-                >
-                  {t('home.components.ipInfo.labels.riskScore')}:
-                </Typography>
                 <Chip
                   size="small"
-                  label={`${ipInfo.risk.score} · ${getRiskLevelText(ipInfo.risk.level, t)}`}
-                  color={
-                    ipInfo.risk.level === 'low'
-                      ? 'success'
-                      : ipInfo.risk.level === 'medium'
-                        ? 'warning'
-                        : 'error'
-                  }
+                  label={getRiskLevelText(ipInfo.riskReport.headline_level, t)}
+                  color={getRiskLevelChipColor(
+                    ipInfo.riskReport.headline_level,
+                  )}
                   variant="outlined"
                   sx={{
                     height: 20,
@@ -581,51 +729,68 @@ export const IpInfoCard = () => {
                     '& .MuiChip-label': { px: 0.7 },
                   }}
                 />
-              </Box>
-
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                {ipInfo.risk.type && ipInfo.risk.type !== 'unknown' && (
+                <Tooltip
+                  title={t('home.components.ipInfo.labels.riskSourcesTooltip')}
+                >
                   <Chip
                     size="small"
-                    label={getIpTypeText(ipInfo.risk.type, t)}
-                    variant="filled"
+                    variant="outlined"
+                    label={`${ipInfo.riskReport.returned_count}/${ipInfo.riskReport.enabled_count}`}
                     sx={{
                       height: 20,
                       fontSize: '0.68rem',
-                      backgroundColor: (theme) =>
-                        theme.palette.mode === 'dark'
-                          ? 'rgba(255, 255, 255, 0.08)'
-                          : 'rgba(0, 0, 0, 0.06)',
+                      '& .MuiChip-label': { px: 0.7 },
+                    }}
+                  />
+                </Tooltip>
+                {(ipInfo.riskReport.high_disagreement ||
+                  ipInfo.riskReport.aggregator_unreachable) && (
+                  <Chip
+                    size="small"
+                    color="warning"
+                    variant="outlined"
+                    label={
+                      ipInfo.riskReport.high_disagreement
+                        ? t('home.components.ipInfo.labels.highDisagreement')
+                        : t(
+                            'home.components.ipInfo.labels.aggregatorUnreachable',
+                          )
+                    }
+                    sx={{
+                      height: 20,
+                      fontSize: '0.68rem',
                       '& .MuiChip-label': { px: 0.7 },
                     }}
                   />
                 )}
-                {ipInfo.risk.isProxy || ipInfo.risk.isVpn ? (
-                  <Chip
-                    size="small"
-                    label={t('home.components.ipInfo.labels.proxyDetected')}
-                    color="info"
-                    variant="outlined"
-                    sx={{
-                      height: 20,
-                      fontSize: '0.68rem',
-                      '& .MuiChip-label': { px: 0.7 },
-                    }}
-                  />
-                ) : null}
-                {ipInfo.risk.isAbuser ? (
-                  <Chip
-                    size="small"
-                    label={t('home.components.ipInfo.labels.abuseDetected')}
-                    color="error"
-                    variant="filled"
-                    sx={{
-                      height: 20,
-                      fontSize: '0.68rem',
-                      '& .MuiChip-label': { px: 0.7 },
-                    }}
-                  />
-                ) : null}
+              </Box>
+
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                {/* IP usage type chip; informational only, never alters the
+                    headline risk level. */}
+                {(() => {
+                  const usageType = ipInfo.riskReport.sources
+                    .map((s) => s.usage_type)
+                    .find(
+                      (u): u is IpUsageType => Boolean(u) && u !== 'unknown',
+                    )
+                  return usageType ? (
+                    <Chip
+                      size="small"
+                      label={getIpTypeText(usageType, t)}
+                      variant="filled"
+                      sx={{
+                        height: 20,
+                        fontSize: '0.68rem',
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === 'dark'
+                            ? 'rgba(255, 255, 255, 0.08)'
+                            : 'rgba(0, 0, 0, 0.06)',
+                        '& .MuiChip-label': { px: 0.7 },
+                      }}
+                    />
+                  ) : null
+                })()}
               </Box>
             </Box>
           )}
@@ -670,11 +835,11 @@ export const IpInfoCard = () => {
                 whiteSpace: 'nowrap',
                 maxWidth: '60%',
               }}
-              title={[ipInfo?.country_code, ipInfo?.city || ipInfo?.region]
+              title={[ipInfo?.country_code, ipInfo?.city]
                 .filter(Boolean)
                 .join(', ')}
             >
-              {[ipInfo?.country_code, ipInfo?.city || ipInfo?.region]
+              {[ipInfo?.country_code, ipInfo?.city]
                 .filter(Boolean)
                 .join(', ') || 'N/A'}
             </Typography>
@@ -688,6 +853,7 @@ export const IpInfoCard = () => {
       <IPInfoCardContainer
         ref={containerRef}
         onOpenDetail={() => setDetailOpen(true)}
+        refreshDisabled={!privacyAcked}
       >
         {mainElement}
       </IPInfoCardContainer>
@@ -696,10 +862,11 @@ export const IpInfoCard = () => {
   )
 }
 
-function useIPInfo(autoRefresh = false) {
+function useIPInfo(autoRefresh = false, enabled = true) {
   return useQuery({
     queryKey: [IP_INFO_CACHE_KEY],
     queryFn: getIpInfo,
+    enabled,
     staleTime: Infinity,
     revalidateOnMount: autoRefresh,
     revalidateIfStale: autoRefresh,

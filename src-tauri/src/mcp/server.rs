@@ -25,11 +25,14 @@ fn empty_response(status: StatusCode) -> warp::http::Response<String> {
         .unwrap_or_default()
 }
 
+/// Upper bound for a single MCP JSON-RPC request body (1 MiB).
+const MAX_MCP_REQUEST_BYTES: u64 = 1024 * 1024;
+
 pub fn spawn_server(listener: TcpListener, shutdown_rx: oneshot::Receiver<()>) {
     let post_mcp = warp::path!("mcp")
         .and(warp::post())
         .and(warp::header::headers_cloned())
-        .and(warp::body::content_length_limit(4 * 1024 * 1024))
+        .and(warp::body::content_length_limit(MAX_MCP_REQUEST_BYTES))
         .and(warp::body::bytes())
         .and_then(|headers: HeaderMap, body: Bytes| async move {
             let policy = current_policy();

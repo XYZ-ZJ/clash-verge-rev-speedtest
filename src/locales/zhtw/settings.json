@@ -173,10 +173,18 @@
           "copyEnvType": "複製環境變數類型",
           "startPage": "啟動頁面",
           "startupScript": "啟動指令碼",
+          "ipRiskQuery": "IP Risk Query",
           "themeSetting": "主題設定",
           "layoutSetting": "介面設定",
           "misc": "雜項設定",
           "hotkeySetting": "快速鍵設定"
+        },
+        "ipRiskKeys": {
+          "title": "IP Risk Source Keys",
+          "dbipHint": "A BYOK key is required for DB-IP to run",
+          "configured": "Configured",
+          "notConfigured": "Not configured",
+          "keyPlaceholder": "API key"
         }
       },
       "advanced": {
@@ -668,6 +676,7 @@
       "fields": {
         "authMode": "驗證模式",
         "bearerKey": "Bearer 金鑰",
+        "maskedToken": "Masked Token",
         "localPort": "本機連接埠 (1024-65535)",
         "onboardingPrompt": "自動產生的接入提示詞",
         "auditLog": "最近 MCP 呼叫稽核日誌"
@@ -685,13 +694,22 @@
       "actions": {
         "regenerateKey": "重設金鑰",
         "apply": "套用",
-        "copyPrompt": "複製提示詞"
+        "copyPrompt": "複製提示詞",
+        "copyToken": "Copy Token"
       },
       "notifications": {
         "invalidPort": "MCP 連接埠必須介於 1024 與 65535 之間",
         "portUpdated": "MCP 連接埠已更新",
         "keyRegenerated": "MCP 金鑰已重設",
-        "promptCopied": "已複製 MCP 接入提示詞"
+        "promptCopied": "已複製 MCP 接入提示詞",
+        "tokenCopied": "MCP token copied to clipboard"
+      },
+      "warnings": {
+        "noneMode": "In No Key mode, any local process can read configuration info. Only Read tools are enabled."
+      },
+      "confirmNone": {
+        "title": "Switch to No Key Mode?",
+        "description": "Any local process can read configuration info. Only Read tools will be enabled. Do you want to continue?"
       },
       "audit": {
         "ok": "成功",

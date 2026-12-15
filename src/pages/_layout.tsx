@@ -1,10 +1,10 @@
 import { Paper, ThemeProvider } from '@mui/material'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { useCallback, useEffect, useMemo } from 'react'
+import { Suspense, useCallback, useEffect, useMemo } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 
-import { BaseErrorBoundary } from '@/components/base'
+import { BaseErrorBoundary, BaseLoadingOverlay } from '@/components/base'
 import { LayoutSidebar } from '@/components/layout/layout-sidebar'
 import { NoticeManager } from '@/components/layout/notice-manager'
 import { ServiceMigrationDialog } from '@/components/layout/service-migration-dialog'
@@ -22,6 +22,7 @@ import { useThemeMode } from '@/services/states'
 import getSystem from '@/utils/get-system'
 
 import {
+  useCorruptConfigRecovery,
   useCustomTheme,
   useLoadingOverlay,
   usePendingFailures,
@@ -77,6 +78,7 @@ const Layout = () => {
 
   useEventBus(handleNotice)
   usePendingFailures()
+  useCorruptConfigRecovery()
 
   useEffect(() => {
     if (language) {
@@ -157,7 +159,9 @@ const Layout = () => {
             <div className="the-bar"></div>
             <div className="the-content">
               <BaseErrorBoundary key={location.pathname}>
-                <Outlet />
+                <Suspense fallback={<BaseLoadingOverlay isLoading />}>
+                  <Outlet />
+                </Suspense>
               </BaseErrorBoundary>
             </div>
           </div>

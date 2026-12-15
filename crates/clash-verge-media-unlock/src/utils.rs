@@ -1,6 +1,27 @@
 use chrono::Local;
 use reqwest::{Client, StatusCode};
 
+/// Upper bound for a single checker response body; bodies larger than this
+/// are truncated instead of buffered in full.
+pub const MAX_UNLOCK_BODY_BYTES: usize = 256 * 1024;
+
+/// Streams a response body up to `max_bytes`, stopping cleanly once the
+/// limit is reached instead of buffering the whole payload.
+pub async fn read_text_limited(mut response: reqwest::Response, max_bytes: usize) -> Option<String> {
+    let mut body = Vec::new();
+    while body.len() < max_bytes {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                let remaining = max_bytes - body.len();
+                body.extend_from_slice(&chunk[..remaining.min(chunk.len())]);
+            }
+            Ok(None) => break,
+            Err(_) => return None,
+        }
+    }
+    String::from_utf8(body).ok()
+}
+
 pub fn get_local_date_string() -> String {
     let now = Local::now();
     now.format("%Y-%m-%d %H:%M:%S").to_string()
@@ -44,7 +65,7 @@ pub(crate) async fn get_text(client: &Client, url: &str) -> Option<String> {
     if !response.status().is_success() {
         return None;
     }
-    response.text().await.ok()
+    read_text_limited(response, MAX_UNLOCK_BODY_BYTES).await
 }
 
 pub(crate) async fn get_trace_location(client: &Client, url: &str) -> Option<String> {

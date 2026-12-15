@@ -109,8 +109,8 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
     close: () => setOpen(false),
   }))
 
-  const onSwitchFormat = (_e: any, value: boolean) => value
-  const onError = (err: any) => {
+  const onSwitchFormat = (_e: unknown, value: boolean) => value
+  const onError = (err: unknown) => {
     showNotice.error(err)
   }
   const onChangeData = (patch: Partial<IVergeConfig>) => {
@@ -226,7 +226,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
           <GuardState
             value={verge?.notice_position ?? 'top-right'}
             onCatch={onError}
-            onFormat={(e: any) => e.target.value}
+            onFormat={(e) => e.target.value}
             onChange={(value) => onChangeData({ notice_position: value })}
             onGuard={(value) => patchVerge({ notice_position: value })}
           >
@@ -305,7 +305,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
             value={verge?.hover_jump_navigator_delay ?? DEFAULT_HOVER_DELAY}
             waitTime={400}
             onCatch={onError}
-            onFormat={(e: any) => clampHoverDelay(Number(e.target.value))}
+            onFormat={(e) => clampHoverDelay(Number(e.target.value))}
             onChange={(value) =>
               onChangeData({
                 hover_jump_navigator_delay: clampHoverDelay(value),
@@ -349,7 +349,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
           <GuardState
             value={verge?.menu_icon ?? 'monochrome'}
             onCatch={onError}
-            onFormat={(e: any) => e.target.value}
+            onFormat={(e) => e.target.value}
             onChange={(value) => onChangeData({ menu_icon: value })}
             onGuard={(value) => patchVerge({ menu_icon: value })}
           >
@@ -393,7 +393,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
             <GuardState
               value={verge?.tray_icon ?? 'monochrome'}
               onCatch={onError}
-              onFormat={(e: any) => e.target.value}
+              onFormat={(e) => e.target.value}
               onChange={(e) => onChangeData({ tray_icon: e })}
               onGuard={(e) => patchVerge({ tray_icon: e })}
             >
@@ -461,7 +461,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
           <GuardState
             value={verge?.tray_proxy_groups_display_mode ?? 'default'}
             onCatch={onError}
-            onFormat={(e: any) => e.target.value}
+            onFormat={(e) => e.target.value}
             onChange={(value) =>
               onChangeData({ tray_proxy_groups_display_mode: value })
             }

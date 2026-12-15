@@ -30,8 +30,27 @@ export const resolveLanguage = (language?: string) => {
     return FALLBACK_LANGUAGE
   }
 
-  if (normalized === 'zh-tw') return 'zhtw'
-  if (normalized === 'zh-cn') return 'zh'
+  if (
+    normalized === 'zh-tw' ||
+    normalized === 'zh-hk' ||
+    normalized === 'zh-mo' ||
+    normalized === 'zh-hant' ||
+    normalized.startsWith('zh-hant-')
+  ) {
+    return 'zhtw'
+  }
+  if (
+    normalized === 'zh-cn' ||
+    normalized === 'zh-sg' ||
+    normalized === 'zh-hans' ||
+    normalized.startsWith('zh-hans-')
+  ) {
+    return 'zh'
+  }
+
+  if (normalized === 'ja' || normalized.startsWith('ja-')) {
+    return 'jp'
+  }
 
   if (supportedLanguages.includes(normalized)) {
     return normalized
@@ -171,6 +190,22 @@ const ensureLanguageSections = async (
   i18n.addResourceBundle(targetLanguage, 'translation', resources, true, true)
 }
 
+const DOCUMENT_LOCALE_MAP: Record<string, string> = {
+  jp: 'ja',
+  zhtw: 'zh-Hant',
+  zh: 'zh-Hans',
+}
+
+const RTL_LANGUAGES = new Set(['ar', 'fa'])
+
+export const applyDocumentLocale = (language: string): void => {
+  if (typeof document === 'undefined') return
+
+  document.documentElement.lang =
+    DOCUMENT_LOCALE_MAP[language] ?? resolveLanguage(language)
+  document.documentElement.dir = RTL_LANGUAGES.has(language) ? 'rtl' : 'ltr'
+}
+
 export const changeLanguage = async (language: string) => {
   const targetLanguage = resolveLanguage(language)
   const loadedSections = getLoadedLanguageSections(
@@ -184,6 +219,7 @@ export const changeLanguage = async (language: string) => {
 
   await i18n.changeLanguage(targetLanguage)
   cacheLanguage(targetLanguage)
+  applyDocumentLocale(targetLanguage)
 }
 
 export const initializeLanguage = async (

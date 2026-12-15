@@ -1,6 +1,7 @@
 import { Context, createContext, use } from 'react'
 import { BaseConfig, Rule, RuleProvider } from 'tauri-plugin-mihomo-api'
 
+import { getSystemProxy } from '@/services/cmds'
 import type { ProxyViewV1 } from '@/types/proxy-view'
 
 export interface ProxiesContextType {
@@ -20,7 +21,7 @@ export interface ClashConfigContextType {
 }
 
 export interface SystemContextType {
-  sysproxy: any
+  sysproxy: Awaited<ReturnType<typeof getSystemProxy>> | undefined
   runningMode?: string
   isRunningModePending: boolean
   systemProxyAddress: string

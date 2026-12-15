@@ -20,13 +20,13 @@ import {
   trimStr,
 } from './helpers'
 
-function parseVmessShadowrocketParams(raw: string): Record<string, any> {
+function parseVmessShadowrocketParams(raw: string): Record<string, unknown> {
   const match = /(^[^?]+?)\/?\?(.*)$/.exec(raw)
   if (!match) return {}
 
   const [, base64Line, qs] = match
   const content = decodeBase64OrOriginal(base64Line)
-  const params: Record<string, any> = {}
+  const params: Record<string, unknown> = {}
 
   for (const addon of qs.split('&')) {
     if (!addon) continue
@@ -52,7 +52,10 @@ function parseVmessShadowrocketParams(raw: string): Record<string, any> {
   return params
 }
 
-function parseVmessParams(decoded: string, raw: string): Record<string, any> {
+function parseVmessParams(
+  decoded: string,
+  raw: string,
+): Record<string, unknown> {
   try {
     // V2rayN URI format
     return JSON.parse(decoded)
@@ -129,20 +132,27 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
 
   const params = parseVmessParams(content, raw)
   const server =
-    typeof params.add === 'string' ? normalizeHost(params.add) : params.add
-  const port = parseRequiredPort(params.port, 'Invalid vmess uri: invalid port')
+    typeof params.add === 'string'
+      ? normalizeHost(params.add)
+      : String(params.add ?? '')
+  const port = parseRequiredPort(
+    typeof params.port === 'string' || typeof params.port === 'number'
+      ? params.port
+      : undefined,
+    'Invalid vmess uri: invalid port',
+  )
   const tlsValue = params.tls
   const proxy: IProxyVmessConfig = {
     name:
-      trimStr(params.ps) ??
-      trimStr(params.remarks) ??
-      trimStr(params.remark) ??
+      trimStr(firstString(params.ps)) ??
+      trimStr(firstString(params.remarks)) ??
+      trimStr(firstString(params.remark)) ??
       `VMess ${server}:${port}`,
     type: 'vmess',
     server,
     port,
     cipher: getCipher(getIfPresent(params.scy, 'auto')),
-    uuid: params.id,
+    uuid: firstString(params.id) ?? '',
     tls:
       tlsValue === 'tls' ||
       tlsValue === true ||
@@ -150,12 +160,12 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
       tlsValue === '1' ||
       tlsValue === 'true',
     'skip-cert-verify': isPresent(params.verify_cert)
-      ? !parseBool(params.verify_cert.toString())
+      ? !parseBool(String(params.verify_cert))
       : parseInsecureParam({
-          'skip-cert-verify': params['skip-cert-verify'],
-          allowInsecure: params.allowInsecure,
-          'allow-insecure': params['allow-insecure'],
-          insecure: params.insecure,
+          'skip-cert-verify': firstString(params['skip-cert-verify']),
+          allowInsecure: firstString(params.allowInsecure),
+          'allow-insecure': firstString(params['allow-insecure']),
+          insecure: firstString(params.insecure),
         }),
   }
 
@@ -163,7 +173,7 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
     parseInteger(String(getIfPresent(params.aid ?? params.alterId, 0))) ?? 0
 
   if (params.sni) {
-    proxy.servername = params.sni
+    proxy.servername = String(params.sni)
   }
 
   if (Array.isArray(params.alpn)) {
@@ -246,12 +256,12 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
   if (params.net === 'ws' || params.obfs === 'websocket') {
     proxy.network = 'ws'
   } else if (
-    ['http'].includes(params.net) ||
-    ['http'].includes(params.obfs) ||
-    ['http'].includes(params.type)
+    ['http'].includes(String(params.net)) ||
+    ['http'].includes(String(params.obfs)) ||
+    ['http'].includes(String(params.type))
   ) {
     proxy.network = 'http'
-  } else if (['grpc'].includes(params.net)) {
+  } else if (params.net === 'grpc') {
     proxy.network = 'grpc'
   } else if (params.net === 'httpupgrade') {
     proxy.network = 'ws'
@@ -261,7 +271,7 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
   }
 
   if (proxy.network) {
-    let transportHost: any = params.host ?? params.obfsParam
+    let transportHost: unknown = params.host ?? params.obfsParam
     if (typeof transportHost === 'string') {
       try {
         const parsedObfs = JSON.parse(transportHost)
@@ -274,7 +284,7 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
       }
     }
 
-    const transportPath: any = params.path
+    const transportPath: unknown = params.path
     const hostFirst = getIfNotBlank(firstString(transportHost))
     const pathFirst = getIfNotBlank(firstString(transportPath))
 
@@ -305,17 +315,13 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
       }
       case 'http': {
         const hosts = Array.isArray(transportHost)
-          ? transportHost
-              .map((h: any) => String(h).trim())
-              .filter((h: string) => h)
+          ? transportHost.map((h) => String(h).trim()).filter((h: string) => h)
           : hostFirst
             ? [hostFirst]
             : undefined
 
         let paths = Array.isArray(transportPath)
-          ? transportPath
-              .map((p: any) => String(p).trim())
-              .filter((p: string) => p)
+          ? transportPath.map((p) => String(p).trim()).filter((p: string) => p)
           : pathFirst
             ? [pathFirst]
             : []
@@ -333,7 +339,7 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
         const wsOpts: WsOptions = {
           headers: hostFirst ? { Host: hostFirst } : undefined,
         }
-        applyWsEarlyData(wsOpts, pathFirst, params.eh)
+        applyWsEarlyData(wsOpts, pathFirst, firstString(params.eh))
         if (httpupgrade) {
           wsOpts['v2ray-http-upgrade'] = true
           wsOpts['v2ray-http-upgrade-fast-open'] = true

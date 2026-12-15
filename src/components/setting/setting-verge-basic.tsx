@@ -1,7 +1,7 @@
 import { ContentCopyRounded } from '@mui/icons-material'
-import { Button, Input, MenuItem, Select } from '@mui/material'
+import { Box, Button, Input, MenuItem, Select, Switch } from '@mui/material'
 import { open } from '@tauri-apps/plugin-dialog'
-import { useCallback, useRef } from 'react'
+import { type ChangeEvent, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DialogRef, TooltipIcon } from '@/components/base'
@@ -9,6 +9,10 @@ import { useVerge } from '@/hooks/use-verge'
 import { navigationItems } from '@/pages/_navigation-meta'
 import { copyClashEnv } from '@/services/cmds'
 import { supportedLanguages } from '@/services/i18n'
+import {
+  isIpRiskEnabled,
+  setIpRiskEnabled as persistIpRiskEnabled,
+} from '@/services/ip-risk'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import getSystem from '@/utils/get-system'
@@ -17,6 +21,7 @@ import { BackupViewer } from './mods/backup-viewer'
 import { ConfigViewer } from './mods/config-viewer'
 import { GuardState } from './mods/guard-state'
 import { HotkeyViewer } from './mods/hotkey-viewer'
+import { IpRiskKeysViewer } from './mods/ip-risk-keys-viewer'
 import { LayoutViewer } from './mods/layout-viewer'
 import { MiscViewer } from './mods/misc-viewer'
 import { SettingItem, SettingList } from './mods/setting-comp'
@@ -53,6 +58,7 @@ const languageOptions = supportedLanguages.map((code) => {
 
 const SettingVergeBasic = ({ onError }: Props) => {
   const { t } = useTranslation()
+  const [ipRiskEnabled, setIpRiskEnabled] = useState(isIpRiskEnabled)
 
   const { verge, patchVerge, mutateVerge } = useVerge()
   const {
@@ -70,8 +76,9 @@ const SettingVergeBasic = ({ onError }: Props) => {
   const layoutRef = useRef<DialogRef>(null)
   const updateRef = useRef<DialogRef>(null)
   const backupRef = useRef<DialogRef>(null)
+  const ipRiskKeysRef = useRef<DialogRef>(null)
 
-  const onChangeData = (patch: any) => {
+  const onChangeData = (patch: Partial<IVergeConfig>) => {
     mutateVerge({ ...verge, ...patch })
   }
 
@@ -104,7 +111,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         <GuardState
           value={language ?? 'en'}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: ChangeEvent<HTMLInputElement>) => e.target.value}
           onChange={(e) => onChangeData({ language: e })}
           onGuard={(e) => patchVerge({ language: e })}
         >
@@ -138,7 +145,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
           <GuardState
             value={tray_event ?? 'main_window'}
             onCatch={onError}
-            onFormat={(e: any) => e.target.value}
+            onFormat={(e: ChangeEvent<HTMLInputElement>) => e.target.value}
             onChange={(e) => onChangeData({ tray_event: e })}
             onGuard={(e) => patchVerge({ tray_event: e })}
           >
@@ -174,7 +181,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         <GuardState
           value={env_type ?? (OS === 'windows' ? 'powershell' : 'bash')}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: ChangeEvent<HTMLInputElement>) => e.target.value}
           onChange={(e) => onChangeData({ env_type: e })}
           onGuard={(e) => patchVerge({ env_type: e })}
         >
@@ -194,7 +201,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         <GuardState
           value={start_page ?? '/'}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: ChangeEvent<HTMLInputElement>) => e.target.value}
           onChange={(e) => onChangeData({ start_page: e })}
           onGuard={(e) => patchVerge({ start_page: e })}
         >
@@ -216,7 +223,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         <GuardState
           value={startup_script ?? ''}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: ChangeEvent<HTMLInputElement>) => e.target.value}
           onChange={(e) => onChangeData({ startup_script: e })}
           onGuard={(e) => patchVerge({ startup_script: e })}
         >
@@ -262,6 +269,29 @@ const SettingVergeBasic = ({ onError }: Props) => {
           ></Input>
         </GuardState>
       </SettingItem>
+
+      <SettingItem
+        label={t('settings.components.verge.basic.fields.ipRiskQuery')}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Switch
+            size="small"
+            checked={ipRiskEnabled}
+            onChange={(e) => {
+              persistIpRiskEnabled(e.target.checked)
+              setIpRiskEnabled(e.target.checked)
+            }}
+          />
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => ipRiskKeysRef.current?.open()}
+          >
+            {t('settings.components.verge.basic.ipRiskKeys.title')}
+          </Button>
+        </Box>
+      </SettingItem>
+      <IpRiskKeysViewer ref={ipRiskKeysRef} />
 
       <SettingItem
         onClick={() => themeRef.current?.open()}

@@ -1,0 +1,49 @@
+Clash Verge Rev
+Copyright (c) the Clash Verge Rev maintainers
+
+This product is distributed under the GNU General Public License,
+version 3 only (GPL-3.0-only). See the LICENSE file at the root of
+this repository for the full license text.
+
+Major bundled and runtime third-party components and data
+dependencies are listed below. Each component remains under its own
+license and terms.
+
+1. mihomo (Clash.Meta) proxy core
+   - Upstream: https://github.com/MetaCubeX/mihomo
+   - License: GPL-3.0-only
+   - Role: the proxy core bundled with or downloaded by the
+     application; it performs the actual proxying, DNS resolution and
+     traffic handling.
+
+2. clash-verge-service-ipc
+   - Upstream: https://github.com/clash-verge-rev/clash-verge-service
+   - License: GPL-3.0-only
+   - Role: the privileged helper service used for per-system
+     operations (service installation, core management, system proxy
+     and similar tasks).
+
+3. GeoIP / GeoSite / MMDB databases
+   - Role: geolocation and domain-classification data files used by
+     the proxy core for rule matching and IP attribution.
+   - License: these databases are third-party data products
+     (for example from MetaCubeX's rule-set repositories,
+     ipip.net, Cloudflare and others) and are distributed under their
+     respective data licenses and terms of use, not under this
+     project's license.
+
+4. Tauri and system web engines
+   - Role: the application shell and UI runtime. The interface renders
+     in the operating system's web engine: Microsoft Edge WebView2 on
+     Windows, WKWebView on macOS, and WebKitGTK on Linux.
+   - License: Tauri is MIT-licensed; WebView2, WKWebView and WebKitGTK
+     are each governed by their own licenses and vendor terms
+     (including the Microsoft Privacy Statement for WebView2).
+
+5. Rust crates and npm packages
+   - Role: build-time and runtime dependencies of the application.
+   - License: the complete dependency lists and their licenses are
+     recorded in Cargo.lock (Rust crates) and pnpm-lock.yaml (npm
+     packages) at the root of this repository.
+
+For the data-handling behaviour of these components, see PRIVACY.md.

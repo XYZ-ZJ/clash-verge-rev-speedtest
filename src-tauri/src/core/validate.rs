@@ -19,6 +19,22 @@ use clash_verge_logging::{Type, logging};
 
 const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Upper bound for stdout/stderr captured from the validation core; excess
+/// output is truncated cleanly so a chatty core cannot exhaust memory.
+const MAX_VALIDATE_OUTPUT_BYTES: usize = 64 * 1024;
+
+/// Appends one output line to `buffer`, truncating cleanly once the byte cap
+/// is reached so validation output stays bounded.
+fn append_output_line(buffer: &mut Vec<u8>, line: &[u8]) {
+    let room = MAX_VALIDATE_OUTPUT_BYTES.saturating_sub(buffer.len());
+    if room == 0 {
+        return;
+    }
+    let text_len = line.len().min(room - 1);
+    buffer.extend_from_slice(&line[..text_len]);
+    buffer.push(b'\n');
+}
+
 static LAST_VALIDATED: LazyLock<parking_lot::Mutex<Option<u64>>> = LazyLock::new(|| parking_lot::Mutex::new(None));
 
 async fn validation_fingerprint(yaml: &str) -> u64 {
@@ -405,14 +421,8 @@ impl CoreConfigValidator {
             use tauri_plugin_shell::process::CommandEvent;
             while let Some(event) = rx.recv().await {
                 match event {
-                    CommandEvent::Stdout(line) => {
-                        stdout.extend_from_slice(&line);
-                        stdout.push(b'\n');
-                    }
-                    CommandEvent::Stderr(line) => {
-                        stderr.extend_from_slice(&line);
-                        stderr.push(b'\n');
-                    }
+                    CommandEvent::Stdout(line) => append_output_line(&mut stdout, &line),
+                    CommandEvent::Stderr(line) => append_output_line(&mut stderr, &line),
                     CommandEvent::Error(err) => {
                         spawn_error = Some(err);
                         break;
@@ -454,7 +464,12 @@ impl CoreConfigValidator {
         logging!(info, Type::Validate, "-------- 验证结果 --------");
 
         if !stderr.is_empty() {
-            logging!(info, Type::Validate, "stderr输出:\n{:?}", stderr);
+            logging!(
+                info,
+                Type::Validate,
+                "stderr输出:\n{}",
+                help::mask_err(&std::string::String::from_utf8_lossy(&stderr))
+            );
         }
 
         if has_error {
@@ -468,6 +483,8 @@ impl CoreConfigValidator {
             } else {
                 "验证进程被终止，请检查是否有安全软件阻止了内核运行，或电脑 CPU/运行环境是否支持该内核程序。".into()
             };
+            // Redact any URLs embedded in core output before logging or returning.
+            let error_msg = help::mask_err(&error_msg);
 
             logging!(info, Type::Validate, "-------- 验证结束 --------");
             let outcome = if exit_code.is_none() {

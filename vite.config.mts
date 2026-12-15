@@ -27,7 +27,26 @@ export default defineConfig({
   build: {
     outDir: '../dist',
     emptyOutDir: true,
-    chunkSizeWarningLimit: 4000,
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        // Group heavy vendor packages into stable chunks so route chunks
+        // stay lean and vendor caches survive app-code changes.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (id.includes('monaco-editor')) return 'monaco-vendor'
+          if (id.includes('echarts') || id.includes('recharts'))
+            return 'echarts-vendor'
+          if (id.includes('@mui') || id.includes('@emotion'))
+            return 'mui-vendor'
+          if (id.includes('@tauri-apps')) return 'tauri-vendor'
+          if (
+            /[\\/]node_modules[\\/](react|react-dom|react-router)[\\/]/.test(id)
+          )
+            return 'react-vendor'
+        },
+      },
+    },
   },
   resolve: {
     alias: {

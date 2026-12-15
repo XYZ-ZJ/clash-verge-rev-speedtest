@@ -1,7 +1,7 @@
 import { LanRounded, SettingsRounded } from '@mui/icons-material'
 import { MenuItem, Select, TextField, Typography } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { useRef, useState } from 'react'
+import { type ChangeEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { updateGeo, type LogLevel } from 'tauri-plugin-mihomo-api'
 
@@ -69,7 +69,7 @@ const SettingClash = ({ onError }: Props) => {
   const corsRef = useRef<DialogRef>(null)
   const tunnelRef = useRef<DialogRef>(null)
 
-  const onSwitchFormat = (_e: any, value: boolean) => value
+  const onSwitchFormat = (_e: unknown, value: boolean) => value
   const onChangeData = (patch: Partial<IConfigData>) => {
     mutateClash((old) => ({ ...old!, ...patch }), false)
   }
@@ -80,7 +80,7 @@ const SettingClash = ({ onError }: Props) => {
         errorNotice: false,
       })
       showNotice.success('settings.feedback.notifications.clash.geoDataUpdated')
-    } catch (err: any) {
+    } catch (err: unknown) {
       showNotice.error(err)
     }
   }
@@ -110,7 +110,7 @@ const SettingClash = ({ onError }: Props) => {
         }
         mutateVerge()
         mutateClash()
-      } catch (err: any) {
+      } catch (err: unknown) {
         showNotice.error(err)
       } finally {
         setDnsUpdating(false)
@@ -249,7 +249,7 @@ const SettingClash = ({ onError }: Props) => {
         <GuardState
           value={logLevel === 'warn' ? 'warning' : (logLevel ?? 'info')}
           onCatch={onError}
-          onFormat={(e: any) => e.target.value}
+          onFormat={(e: ChangeEvent<HTMLInputElement>) => e.target.value}
           onChange={(e) => onChangeData({ 'log-level': e })}
           onGuard={async (e) => {
             await patchClash({ 'log-level': e })
