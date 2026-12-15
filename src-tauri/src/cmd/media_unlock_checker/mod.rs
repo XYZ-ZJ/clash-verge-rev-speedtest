@@ -81,7 +81,7 @@ pub fn classify_unlock_type(service_region: Option<&str>, exit_country_code: Opt
         service_region.and_then(extract_country_code),
         exit_country_code.and_then(normalize_country_code),
     ) {
-        (Some(region), Some(exit)) if region == exit => UnlockType::Native,
+        (Some(region), Some(exit)) if region == exit => UnlockType::Unknown,
         (Some(_), Some(_)) => UnlockType::SuspectedDns,
         _ => UnlockType::Unknown,
     }

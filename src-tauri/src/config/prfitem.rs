@@ -322,9 +322,15 @@ impl PrfItem {
                 {
                     let sub_info = v.to_str().unwrap_or("");
                     extra = Some(PrfExtra {
-                        upload: help::parse_str(sub_info, "upload").unwrap_or(0),
-                        download: help::parse_str(sub_info, "download").unwrap_or(0),
-                        total: help::parse_str(sub_info, "total").unwrap_or(0),
+                        upload: help::parse_str::<f64>(sub_info, "upload")
+                            .map(|v| v.round() as u64)
+                            .unwrap_or(0),
+                        download: help::parse_str::<f64>(sub_info, "download")
+                            .map(|v| v.round() as u64)
+                            .unwrap_or(0),
+                        total: help::parse_str::<f64>(sub_info, "total")
+                            .map(|v| v.round() as u64)
+                            .unwrap_or(0),
                         expire: help::parse_str(sub_info, "expire").unwrap_or(0),
                     });
                     break 'extra;

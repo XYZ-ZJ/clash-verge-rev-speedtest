@@ -29,6 +29,7 @@ import {
   getConnectionStartTime,
   getConnectionTypeLabel,
 } from './connection-row-view'
+import type { ConnectionRuleKind } from './connection-rule'
 
 const ROW_HEIGHT = 40
 const RESIZE_HANDLE_WIDTH = 6
@@ -247,7 +248,7 @@ const renderCell = (
 interface RowComponentProps {
   row: IConnectionsItem
   columns: DisplayColumn[]
-  onShowDetail: (id: string) => void
+  onShowDetail: (id: string, preferredKind?: ConnectionRuleKind) => void
   getSnapshot: (row: IConnectionsItem) => TableRowSnapshot
   borderColor: string
   virtualTop: number
@@ -263,7 +264,22 @@ const RowComponent = memo(
     virtualTop,
   }: RowComponentProps) {
     const handleClick = useCallback(
-      () => onShowDetail(row.id),
+      (event: ReactMouseEvent<HTMLDivElement>) => {
+        const field =
+          event.target instanceof Element
+            ? event.target.closest<HTMLElement>('[data-connection-field]')
+                ?.dataset.connectionField
+            : undefined
+        const preferredKind =
+          field === 'process'
+            ? 'process'
+            : field === 'source'
+              ? 'source'
+              : field === 'remoteDestination'
+                ? 'destination'
+                : 'domain'
+        onShowDetail(row.id, preferredKind)
+      },
       [onShowDetail, row.id],
     )
     const snapshot = getSnapshot(row)
@@ -285,6 +301,7 @@ const RowComponent = memo(
         {columns.map((column) => (
           <div
             key={column.field}
+            data-connection-field={column.field}
             style={{
               boxSizing: 'border-box',
               flex: `0 0 ${column.size}px`,
@@ -318,7 +335,7 @@ const RowComponent = memo(
 
 interface Props {
   connections: IConnectionsItem[]
-  onShowDetail: (id: string) => void
+  onShowDetail: (id: string, preferredKind?: ConnectionRuleKind) => void
   columnManagerOpen: boolean
   onCloseColumnManager: () => void
 }
@@ -333,7 +350,8 @@ export const ConnectionTable = (props: Props) => {
   const onShowDetailRef = useRef(rawOnShowDetail)
   onShowDetailRef.current = rawOnShowDetail
   const onShowDetail = useCallback(
-    (id: string) => onShowDetailRef.current(id),
+    (id: string, preferredKind?: ConnectionRuleKind) =>
+      onShowDetailRef.current(id, preferredKind),
     [],
   )
   const { t } = useTranslation()
@@ -503,7 +521,10 @@ export const ConnectionTable = (props: Props) => {
       }))
   }, [columnVisibilityModel, columnWidths, orderedColumns])
 
-  const [sorting, setSorting] = useState<SortingState | null>(null)
+  const [sorting, setSorting] = useLocalStorage<SortingState | null>(
+    'sorting',
+    null,
+  )
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const activeResizeCleanupRef = useRef<(() => void) | null>(null)
@@ -616,13 +637,16 @@ export const ConnectionTable = (props: Props) => {
   )
   const totalRowsHeight = sortedConnections.length * ROW_HEIGHT
 
-  const toggleSorting = useCallback((field: ColumnField) => {
-    setSorting((current) => {
-      if (!current || current.id !== field) return { id: field, desc: false }
-      if (!current.desc) return { id: field, desc: true }
-      return null
-    })
-  }, [])
+  const toggleSorting = useCallback(
+    (field: ColumnField) => {
+      setSorting((current) => {
+        if (!current || current.id !== field) return { id: field, desc: false }
+        if (!current.desc) return { id: field, desc: true }
+        return null
+      })
+    },
+    [setSorting],
+  )
 
   const setColumnVisibility = useCallback(
     (field: ColumnField, visible: boolean) => {
@@ -661,7 +685,13 @@ export const ConnectionTable = (props: Props) => {
     setColumnOrder(baseColumns.map((column) => column.field))
     setColumnWidths({})
     setSorting(null)
-  }, [baseColumns, setColumnOrder, setColumnVisibilityModel, setColumnWidths])
+  }, [
+    baseColumns,
+    setColumnOrder,
+    setColumnVisibilityModel,
+    setColumnWidths,
+    setSorting,
+  ])
 
   const managerColumns = useMemo<ConnectionColumnOption[]>(() => {
     return orderedColumns.map((column) => ({

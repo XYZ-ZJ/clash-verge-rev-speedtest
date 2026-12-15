@@ -22,6 +22,7 @@ use anyhow::Result;
 use smartstring::alias::String;
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use std::time::Duration;
 use tauri::{
     AppHandle, Wry,
@@ -39,6 +40,14 @@ type ProxyMenuItem = (Option<Submenu<Wry>>, Vec<Box<dyn IsMenuItem<Wry>>>);
 
 const TRAY_CLICK_DEBOUNCE_MS: u64 = 300;
 pub const TRAY_ID: &str = "clash-verge-rev-tray";
+
+static TOOLTIP_VERSION: LazyLock<&'static str> = LazyLock::new(|| {
+    let v = env!("CARGO_PKG_VERSION");
+    v.split_once('+').map_or_else(
+        || v,
+        |(main, rest)| Box::leak(format!("{main}+{}", rest.split('.').next().unwrap_or("")).into_boxed_str()),
+    )
+});
 
 #[derive(Clone, Copy)]
 struct TrayMenuOptions {
@@ -319,11 +328,7 @@ impl Tray {
         let tun_text = clash_verge_i18n::t!("tray.tooltip.tun");
         let profile_text = clash_verge_i18n::t!("tray.tooltip.profile");
 
-        let v = env!("CARGO_PKG_VERSION");
-        let reassembled_version = v.split_once('+').map_or_else(
-            || v.into(),
-            |(main, rest)| format!("{main}+{}", rest.split('.').next().unwrap_or("")),
-        );
+        let reassembled_version = *TOOLTIP_VERSION;
 
         let tooltip = format!(
             "Clash Verge {}\n{}: {}\n{}: {}\n{}: {}",

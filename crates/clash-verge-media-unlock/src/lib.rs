@@ -55,16 +55,22 @@ enum UnlockCheck {
 
 impl UnlockCheck {
     const ALL: &[Self] = &[
-        Self::TikTok,
-        Self::DisneyPlus,
-        Self::Netflix,
-        Self::YouTubePremium,
-        Self::PrimeVideo,
+        Self::BilibiliHkMcTw,
         Self::ChatGptWeb,
+        Self::Claude,
+        Self::Copilot,
+        Self::Gemini,
+        Self::MetaAi,
+        Self::MuseAi,
+        Self::YouTubePremium,
+        Self::BahamutAnime,
+        Self::Netflix,
+        Self::DisneyPlus,
+        Self::PrimeVideo,
+        Self::Spotify,
+        Self::TikTok,
         Self::Reddit,
         Self::InstagramAudio,
-        Self::MetaAi,
-        Self::Spotify,
     ];
 
     fn from_name(name: &str) -> Option<Self> {

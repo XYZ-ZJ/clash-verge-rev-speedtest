@@ -463,6 +463,14 @@ const UnlockPage = () => {
                       size="small"
                       variant="outlined"
                     />
+
+                    {item.ip_stack && (
+                      <Chip
+                        label={item.ip_stack}
+                        size="small"
+                        variant="outlined"
+                      />
+                    )}
                   </Box>
 
                   {item.reason && (

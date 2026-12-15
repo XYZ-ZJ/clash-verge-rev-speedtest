@@ -87,6 +87,7 @@
     "rehype-sanitize": "^6.0.0",
     "swr": "^2.5.1",
     "tauri-plugin-mihomo-api": "github:clash-verge-rev/tauri-plugin-mihomo#7e4fa8642cf6c394ed88b5a969420d8eab60087f",
+    "tldts": "7.6.8",
     "types-pac": "^1.0.3",
     "validator": "^13.15.35"
   },
@@ -147,5 +148,10 @@
     ]
   },
   "type": "module",
-  "packageManager": "pnpm@12.16.1"
+  "packageManager": "pnpm@12.16.1",
+  "pnpm": {
+    "overrides": {
+      "dompurify": "3.5.1"
+    }
+  }
 }

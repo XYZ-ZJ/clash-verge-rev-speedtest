@@ -1067,11 +1067,6 @@ async fn fetch_source_json(
     }
     let response = request.send().await?;
     let status = response.status();
-    if status == reqwest::StatusCode::FORBIDDEN && key.is_none() {
-        // Cloudflare WAF on ipinfo.check.place blocks reqwest's TLS/UA fingerprint
-        // while allowing curl (same mechanism used by IPQuality shell scripts).
-        return fetch_via_curl(&url).await;
-    }
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(anyhow!("rate limited (HTTP 429)"));
     }
@@ -1091,24 +1086,6 @@ async fn fetch_source_json(
         bytes.extend_from_slice(&chunk);
     }
     Ok(serde_json::from_slice(&bytes)?)
-}
-
-async fn fetch_via_curl(url: &str) -> Result<Value> {
-    let mut cmd = tokio::process::Command::new("curl");
-    cmd.args(["-sS", "-f", "--max-time", "8", "-H", "Accept: application/json", url]);
-    #[cfg(windows)]
-    {
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let output = cmd.output().await.context("failed to spawn curl fallback")?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("curl fallback failed ({}): {}", output.status, stderr.trim());
-    }
-    if output.stdout.len() > MAX_SOURCE_BODY_BYTES {
-        bail!("risk response body exceeded the {MAX_SOURCE_BODY_BYTES} byte limit");
-    }
-    Ok(serde_json::from_slice(&output.stdout)?)
 }
 
 fn failed_source(
