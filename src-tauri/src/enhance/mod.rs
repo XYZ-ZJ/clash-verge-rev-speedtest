@@ -28,7 +28,6 @@ use parking_lot::Mutex;
 use serde_yaml_ng::{Mapping, Value};
 use smartstring::alias::String;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
 use tokio::fs;
 
@@ -1472,7 +1471,7 @@ mod tests {
                     data: ChainType::Merge(merge.clone()),
                 })
             };
-            let profile_name = "test-profile".into();
+            let profile_name = "test-profile";
             let (config, keys, logs) = process_override_items(
                 config,
                 vec![],
@@ -1571,7 +1570,7 @@ mod tests {
             ),
         });
 
-        let profile_name = "test-profile".into();
+        let profile_name = "test-profile";
         let authoritative = AuthoritativeFields::capture(&config, &[], Mapping::new());
         let (config, exists_keys, result_map) = process_override_items(
             config,
