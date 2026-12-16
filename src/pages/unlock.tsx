@@ -54,6 +54,188 @@ const UNLOCK_TYPE_LABEL_KEYS: Record<UnlockType, string> = {
 }
 
 // Maps legacy `status` strings to structured states for older cached items.
+const UNLOCK_REASON_ZH: Record<string, string> = {
+  // Common / shared
+  'Network connection failed': '网络连接失败',
+  'Check budget exceeded': '检测预算已耗尽（超时或请求过多）',
+  'WAF challenge detected; not a regional block signal':
+    '检测到 WAF 验证挑战，并非地区封锁信号',
+  'Cloudflare WAF challenge detected; not a regional block signal':
+    '检测到 Cloudflare WAF 验证挑战，并非地区封锁信号',
+  'Domain reachability does not guarantee account availability':
+    '域名可达不代表账号一定可用',
+
+  // Bahamut
+  'Region blocked by Bahamut Anime': '巴哈姆特动画疯已封锁当前地区',
+  'Token endpoint returned anime payload': 'Token 接口返回了动画疯数据',
+  'Token payload lacks anime marker; availability unconfirmed':
+    'Token 返回缺少动画疯标识，可用性未确认',
+  'Bahamut token request failed': '巴哈姆特 Token 请求失败',
+  'Cannot obtain Bahamut device id (network or parse failure)':
+    '无法获取巴哈姆特设备 ID（网络或解析失败）',
+  'Empty Bahamut device id': '获取到的巴哈姆特设备 ID 为空',
+  'Network connection failed on token endpoint': 'Token 接口网络连接失败',
+
+  // ChatGPT
+  'ChatGPT returned 403 for this exit region': 'ChatGPT 对当前出口地区返回 403',
+  'ChatGPT is not available in this region': 'ChatGPT 在当前地区不可用',
+  'ChatGPT compliance API reports an unsupported country/region':
+    'ChatGPT 合规接口显示当前国家/地区不受支持',
+  'Unexpected ChatGPT compliance response': 'ChatGPT 合规接口返回异常',
+
+  // Claude
+  'Trace payload lacks region field; availability unconfirmed':
+    'Trace 返回缺少地区字段，可用性未确认',
+  'Claude trace probe failed': 'Claude Trace 探测失败',
+  "Exit region is on Claude's known restricted list":
+    '当前出口地区位于 Claude 已知受限列表中',
+  'Unexpected Claude trace response': 'Claude Trace 返回异常',
+
+  // Copilot
+  'Copilot is not available in this region': 'Copilot 在当前地区不可用',
+  'Copilot returned 403 for this exit region': 'Copilot 对当前出口地区返回 403',
+  'Unexpected Copilot response': 'Copilot 返回异常',
+
+  // Disney+
+  'IP banned or region blocked by Disney+': 'IP 被 Disney+ 封禁或地区受限',
+  'Auth wall (401) prevents region verification':
+    '遇到认证拦截 (401)，无法验证地区',
+  'Session payload lacks countryCode; availability unconfirmed':
+    'Session 返回缺少国家代码，可用性未确认',
+  'Session reports inSupportedLocation=true':
+    'Session 显示当前地区受支持 (inSupportedLocation=true)',
+  'Region detected but service not launched there yet':
+    '已检测到地区，但服务尚未在该地区上线',
+  'Session lacks inSupportedLocation; availability unconfirmed':
+    'Session 缺少支持状态字段，可用性未确认',
+  'Invalid GraphQL payload; availability unconfirmed':
+    'GraphQL 返回格式无效，可用性未确认',
+  'Empty session payload; availability unconfirmed':
+    'Session 返回内容为空，可用性未确认',
+  'Disney+ session request failed': 'Disney+ Session 请求失败',
+
+  // Gemini
+  'Page lacks region marker; availability unconfirmed':
+    '页面缺少地区标识，可用性未确认',
+  'Gemini probe failed': 'Gemini 探测失败',
+  "Exit region is on Gemini's known restricted list":
+    '当前出口地区位于 Gemini 已知受限列表中',
+  'Unexpected Gemini response': 'Gemini 返回异常',
+
+  // Instagram
+  'Instagram rate limited; audio availability unconfirmed':
+    'Instagram 触发限流，音频可用性未确认',
+  'Login wall detected; audio availability unconfirmed':
+    '遇到登录墙，音频可用性未确认',
+  'Embed page reports audio enabled (should_mute_audio=false)':
+    '嵌入页面显示音频已启用 (should_mute_audio=false)',
+  'Embed page reports audio muted for this region (should_mute_audio=true)':
+    '嵌入页面显示当前地区音频已静音 (should_mute_audio=true)',
+  'Instagram embed reachable without audio restriction':
+    'Instagram 嵌入页面可达且无音频限制',
+  'Unexpected Instagram response': 'Instagram 返回异常',
+
+  // Meta AI
+  'Meta AI is not available in this region': 'Meta AI 在当前地区不可用',
+  'Anti-bot challenge detected; availability unconfirmed':
+    '检测到反爬验证挑战，可用性未确认',
+  'Meta AI returned 403 (WAF/TLS blocked); availability unconfirmed':
+    'Meta AI 返回 403（被 WAF/TLS 拦截），可用性未确认',
+  'Meta AI page reports the service is unavailable in this region':
+    'Meta AI 页面提示该服务在当前地区不可用',
+  'Login wall detected; availability unconfirmed': '遇到登录墙，可用性未确认',
+  'Meta AI reachable; account availability may still vary':
+    'Meta AI 可达，但账号实际可用性可能仍有差异',
+  'Unexpected Meta AI response': 'Meta AI 返回异常',
+
+  // Netflix
+  'IP banned or region blocked by Netflix': 'IP 被 Netflix 封禁或地区受限',
+  'Originals Only: title catalog restricted for this region':
+    '仅限自制剧：当前地区的片库受限',
+  'Originals Only: only Netflix Originals available in this region':
+    '仅限自制剧：当前地区仅可观看 Netflix 原创内容',
+  'Title page reachable; domain reachability does not guarantee full catalog access':
+    '剧集页面可达；域名可达不代表可看完整片库',
+  'Unexpected Netflix title response': 'Netflix 剧集页面返回异常',
+  'Netflix title probes failed': 'Netflix 剧集探测失败',
+  'Titles reachable but region could not be resolved':
+    '剧集页面可达，但无法解析地区',
+  'Title page reachable; region resolved from response headers':
+    '剧集页面可达，已从响应头解析出地区',
+
+  // Prime Video
+  'Prime Video blocked this region or WAF challenge detected':
+    'Prime Video 封锁了当前地区或检测到 WAF 验证',
+  'Prime Video reports the service is restricted in this region':
+    'Prime Video 提示该服务在当前地区受限',
+  'Territory resolved; catalog availability may still vary by account':
+    '已解析出所属地区，具体片库可能因账号而异',
+  'Prime Video homepage reachable without geo-block marker':
+    'Prime Video 首页可达且无地区封锁标识',
+  'Unexpected Prime Video response': 'Prime Video 返回异常',
+
+  // Reddit
+  'Reddit is not available in this region': 'Reddit 在当前地区不可用',
+  'Reddit returned 403 after retry; confirmed regional block':
+    'Reddit 重试后仍返回 403，已确认为地区封锁',
+  'Reddit rate limited; availability unconfirmed':
+    'Reddit 触发限流，可用性未确认',
+  'Reddit reachable; login-gated features may still vary':
+    'Reddit 可达，需登录的功能可能仍有差异',
+  'Unexpected Reddit response': 'Reddit 返回异常',
+
+  // Spotify
+  'Spotify blocked this region (non-standard status code)':
+    'Spotify 封锁了当前地区（非标准状态码）',
+  'Spotify reports the service is not available in this country':
+    'Spotify 提示该服务在当前国家/地区不可用',
+  'Country detected but Spotify is not launched there':
+    '已检测到国家/地区，但 Spotify 尚未在该地推出',
+  'Country selector reachable; account availability may still vary':
+    '国家选择器页面可达，账号实际可用性可能仍有差异',
+  'Unexpected Spotify country-selector response': 'Spotify 国家选择器返回异常',
+
+  // TikTok
+  'TikTok reports the service is not available in this region':
+    'TikTok 提示该服务在当前地区不可用',
+  'TikTok is blocked in mainland China': 'TikTok 在中国大陆被封锁',
+  'TikTok reachable; domain reachability does not guarantee full feature access':
+    'TikTok 可达；域名可达不代表可使用全部功能',
+  'Unexpected TikTok response': 'TikTok 返回异常',
+
+  // YouTube Premium
+  'YouTube Premium is not available in this region':
+    'YouTube Premium 在当前地区不可用',
+  'Premium page reachable; subscription availability may still vary':
+    'Premium 页面可达，具体订阅可用性可能仍有差异',
+  'Premium page reachable with region marker': 'Premium 页面可达且包含地区标识',
+  'Page lacks Premium markers; availability unconfirmed':
+    '页面缺少 Premium 标识，可用性未确认',
+  'Unexpected YouTube Premium response': 'YouTube Premium 返回异常',
+}
+
+const translateUnlockReason = (reason: string, language?: string): string => {
+  if (!language || !language.toLowerCase().startsWith('zh')) {
+    return reason
+  }
+  const exact = UNLOCK_REASON_ZH[reason]
+  if (exact) return exact
+
+  const apiCodeMatch = reason.match(
+    /^Region-restricted content \(API code ([^)]+)\)$/,
+  )
+  if (apiCodeMatch) {
+    return `地区受限内容（API 错误码 ${apiCodeMatch[1]}）`
+  }
+
+  const httpMatch = reason.match(/^HTTP (\d{3})(.*)$/)
+  if (httpMatch) {
+    return `HTTP ${httpMatch[1]}${httpMatch[2]}`
+  }
+
+  return reason
+}
+
 const STATE_FROM_STATUS: Record<string, UnlockState> = {
   Pending: 'pending',
   Yes: 'unlocked',
@@ -119,7 +301,7 @@ const dedupeUnlockItems = (items: UnlockItem[]) => {
 }
 
 const UnlockPage = () => {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const theme = useTheme()
 
   const [unlockItems, setUnlockItems] = useState<UnlockItem[]>([])
@@ -483,7 +665,7 @@ const UnlockPage = () => {
                         fontSize: '0.72rem',
                       }}
                     >
-                      {item.reason}
+                      {translateUnlockReason(item.reason, i18n.language)}
                     </Typography>
                   )}
                 </Box>

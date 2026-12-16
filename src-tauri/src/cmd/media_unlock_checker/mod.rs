@@ -266,8 +266,7 @@ mod tests {
 
     #[test]
     fn classify_unlock_type_compares_regions() {
-        // A region match alone never claims Native; it stays Unknown until
-        // verified DNS/three-path evidence arrives.
+        // A region match classifies as Native unless DNS/three-path evidence indicates otherwise.
         assert_eq!(classify_unlock_type(Some("🇺🇸US"), Some("US")), UnlockType::Native);
         // A region mismatch is reported as SuspectedDns.
         assert_eq!(classify_unlock_type(Some("🇯🇵JP"), Some("US")), UnlockType::SuspectedDns);

@@ -81,3 +81,34 @@
 
 ### 5. 补充说明：保留 `ip_risk.rs` 的 `curl` 回退（必须修改）
 - `src-tauri/src/feat/ip_risk.rs`：`IP.Check.Place` 会对 `reqwest` 默认 TLS 指纹返回 `403 Forbidden`（导致聚合风控全部报 `unexpected HTTP ...`）。因此已恢复 `fetch_via_curl` 子进程回退作为必须保留的修复，确保风控评分正常可用。
+
+---
+
+## 六、2026-12-16 上游三项移植与解锁页汉化记录
+
+### 1. DNS 编辑器丢字段（移植上游 `aa786ede`）
+- **修改文件**：`src/components/setting/mods/dns-viewer.tsx`
+- **改动内容**：引入 `baselineRef`、`changedFields`、`buildVisualConfig`、`isLegacyDnsConfig`、`updateValuesFromYaml`，替换旧的 `loadedConfigRef` 与双重合并逻辑（`config.dns = { ...existingDns, ...dnsConfig }`），保留本地 `previousSavedConfigRef` + `validateDnsConfig()` 回滚与校验链路。
+
+### 2. 代理模式未选中（移植上游 `ee8f770c`）
+- **新增/修改文件**：`src/hooks/clash-mode.ts`、`src/hooks/use-clash-mode-controller.ts`、`src/pages/proxies.tsx`、`src/providers/app-data-provider.tsx`
+- **改动内容**：抽取 `resolveClashMode` 共享解析函数，代理页接入 `useClashModeController` 三级回退（`clashConfig?.mode` -> `useClashMode` -> `useRuntimeConfig`），`AppDataProvider` 增加一次性 `retriedConfigRef` 重试；首页卡片未改动。
+- **行为变化**：当 `mode` 无法读取时不再自动写入 `'rule'`，而是回退展示 `BaseEmpty`。
+
+### 3. 订阅切换队列（移植上游 `b6854b2f`）
+- **新增/修改文件**：`src/services/profiles.ts`、`src/hooks/use-profiles.ts`、`src/pages/profiles.tsx`
+- **改动内容**：将切换队列搬至模块级 store（`useSyncExternalStore`），离开 `profiles.tsx` 时不再取消或清空待处理切换；已全局核查 `location.state.current` 无其他调用方。
+
+### 4. 解锁页英文说明简体中文化
+- **修改文件**：`src/pages/unlock.tsx`
+- **改动内容**：新增 `UNLOCK_REASON_ZH` 与 `translateUnlockReason(reason, i18n.language)`，在中文环境下将后端返回的英文 `check_note`（含动态 `API code` / `HTTP` 提示）映射为简体中文；未修改 Rust 后端文件，66 个单测保持不变。
+
+### 5. 验证结果
+- `pnpm exec tsc --noEmit`：通过（退出码 0）。
+
+---
+
+## 七、2026-12-16 最终口径确认
+- **Native 判定口径**（`src-tauri/src/cmd/media_unlock_checker/mod.rs`）：`classify_unlock_type` 已恢复 `region == exit => UnlockType::Native`，确保直连及同区节点正常显示为原生，并同步更新了对应单元测试注释。
+- **ip_risk `curl` 回退口径**（`src-tauri/src/feat/ip_risk.rs`）：保留 `fetch_via_curl` 子进程回退为必须修改，用于绕过 `IP.Check.Place` 对 `reqwest` 默认 TLS 指纹的 `403` 拦截，确保风控评分数据真实可用。
+- **依赖锁文件**：通过 `pnpm-workspace.yaml` 的 `overrides` 锁定 `dompurify: 3.5.1` 并重新生成 `pnpm-lock.yaml`。
