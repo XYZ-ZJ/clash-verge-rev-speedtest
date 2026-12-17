@@ -24,7 +24,7 @@ const SettingSystem = ({ onError }: Props) => {
     value: boolean,
   ) => value
   const onChangeData = (patch: Partial<IVergeConfig>) => {
-    mutateVerge({ ...verge, ...patch })
+    mutateVerge((prev) => (prev ? { ...prev, ...patch } : prev))
   }
 
   return (
@@ -53,7 +53,7 @@ const SettingSystem = ({ onError }: Props) => {
               await patchVerge({ enable_auto_launch: e })
               return Promise.resolve()
             } catch (error) {
-              // 如果出错，恢复原始状态
+              // Restore original state on error
               onChangeData({ enable_auto_launch: !e })
               return Promise.reject(error)
             }

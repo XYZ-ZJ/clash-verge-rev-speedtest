@@ -57,7 +57,7 @@ interface GroupedVirtualListProps<T> {
 }
 
 /**
- * 用于编辑规则/节点/代理组功能的 prepend/original/append 分组虚拟化列表
+ * Virtualized list grouped by prepend/original/append for profile editors.
  */
 export function GroupedVirtualList<T>(props: GroupedVirtualListProps<T>) {
   const {
@@ -114,19 +114,23 @@ export function GroupedVirtualList<T>(props: GroupedVirtualListProps<T>) {
   const onDragEnd = (event: DragEndEvent) => {
     const source = event.operation.source
 
-    if (event.canceled) {
+    if (event.canceled || !isSortable(source)) {
       setItems(snapshotRef.current)
       return
     }
 
-    if (!isSortable(source)) return
-
     const snapshot = snapshotRef.current
     const sourceEntry = snapshot.find((entry) => entry.id === source.id)
-    if (!sourceEntry) return
+    if (!sourceEntry) {
+      setItems(snapshot)
+      return
+    }
 
     const { category } = sourceEntry
-    if (category !== 'prepend' && category !== 'append') return
+    if (category !== 'prepend' && category !== 'append') {
+      setItems(snapshot)
+      return
+    }
 
     const activeIndex = snapshot
       .filter((entry) => entry.category === category)
@@ -134,7 +138,10 @@ export function GroupedVirtualList<T>(props: GroupedVirtualListProps<T>) {
     const overIndex = items
       .filter((entry) => entry.category === category)
       .findIndex((entry) => entry.id === source.id)
-    if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) return
+    if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) {
+      setItems(snapshot)
+      return
+    }
 
     onReorder(category, activeIndex, overIndex)
   }

@@ -117,7 +117,7 @@ function useProxyRenderState(
 
   const handleCheckAll = useStableCallback(
     useLockFn(async (groupName: string) => {
-      debugLog(`[ProxyGroups] 开始测试所有延迟，组: ${groupName}`)
+      debugLog(`[ProxyGroups] Starting delay check for group: ${groupName}`)
 
       const group =
         proxyView?.groups.find(({ name }) => name === groupName) ??
@@ -133,16 +133,19 @@ function useProxyRenderState(
         .map(({ member }) => member)
         .filter(isInteractableMember)
 
-      debugLog(`[ProxyGroups] 找到代理数量: ${interactable.length}`)
+      debugLog(`[ProxyGroups] Found ${interactable.length} proxies`)
 
       const url = delayManager.getUrl(groupName)
-      debugLog(`[ProxyGroups] 测试URL: ${url}, 超时: ${timeout}ms`)
+      debugLog(`[ProxyGroups] Test URL: ${url}, timeout: ${timeout}ms`)
 
       try {
         await delayManager.checkListDelay(interactable, groupName, timeout)
-        debugLog(`[ProxyGroups] 延迟测试完成，组: ${groupName}`)
+        debugLog(`[ProxyGroups] Delay check completed for group: ${groupName}`)
       } catch (error) {
-        console.error(`[ProxyGroups] 延迟测试出错，组: ${groupName}`, error)
+        console.error(
+          `[ProxyGroups] Delay check failed for group: ${groupName}`,
+          error,
+        )
       } finally {
         onProxies()
       }
@@ -273,20 +276,36 @@ function ChainProxyGroups(props: {
   })
   const virtualItems = virtualizer.getVirtualItems()
   const activeStickyIndex = activeStickyIndexRef.current
+  const renderFirstRef = useRef(true)
+  const isRestoringRef = useRef(false)
+  const prevGetScrollPositionRef = useRef(getScrollPosition)
+  if (prevGetScrollPositionRef.current !== getScrollPosition) {
+    prevGetScrollPositionRef.current = getScrollPosition
+    renderFirstRef.current = true
+  }
 
   useLayoutEffect(() => {
     if (renderList.length === 0) return
+    if (!renderFirstRef.current) return
     const node = parentRef.current
     if (!node) return
 
     const savedPosition = getScrollPosition()
-    if (savedPosition !== undefined) {
-      node.scrollTop = savedPosition
-      scrollTopRef.current = savedPosition
-      const nextShowScrollTop = savedPosition > 100
-      showScrollTopRef.current = nextShowScrollTop
-      queueMicrotask(() => setShowScrollTop(nextShowScrollTop))
+    if (!savedPosition) {
+      renderFirstRef.current = false
+      return
     }
+
+    isRestoringRef.current = true
+    node.scrollTop = savedPosition
+    scrollTopRef.current = savedPosition
+    const nextShowScrollTop = savedPosition > 100
+    showScrollTopRef.current = nextShowScrollTop
+    renderFirstRef.current = false
+    queueMicrotask(() => {
+      isRestoringRef.current = false
+      setShowScrollTop(nextShowScrollTop)
+    })
   }, [renderList.length, getScrollPosition])
 
   const saveScrollPositionThrottled = useMemo(
@@ -296,6 +315,7 @@ function ChainProxyGroups(props: {
 
   const handleScroll = useCallback(
     (event: Event) => {
+      if (isRestoringRef.current) return
       const target = event.target as HTMLElement | null
       const nextScrollTop = target?.scrollTop ?? 0
       const nextShowScrollTop = nextScrollTop > 100
@@ -486,7 +506,7 @@ function NormalProxyGroups(props: { mode: string }) {
       onProxies()
     },
     onError: (error) => {
-      console.error('代理切换失败', error)
+      console.error('[ProxyGroups] Failed to switch proxy:', error)
       onProxies()
     },
   })

@@ -311,16 +311,13 @@ export async function getSystemProxy() {
 
 export async function getAutoProxy() {
   try {
-    debugLog('[API] 开始调用 get_auto_proxy')
+    debugLog('[API] Calling get_auto_proxy')
     const result = await commands.getAutoProxy()
-    debugLog('[API] get_auto_proxy 调用成功:', result)
+    debugLog('[API] get_auto_proxy succeeded:', result)
     return result
   } catch (error) {
-    console.error('[API] get_auto_proxy 调用失败:', error)
-    return {
-      enable: false,
-      url: '',
-    }
+    console.error('[API] get_auto_proxy failed:', error)
+    throw error
   }
 }
 

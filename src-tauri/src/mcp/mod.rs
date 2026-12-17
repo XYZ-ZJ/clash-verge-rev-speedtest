@@ -117,7 +117,7 @@ pub fn active_port() -> Option<u16> {
 pub fn record_audit(tool: &str, ok: bool, elapsed_ms: u64, summary: String) {
     let entry = McpAuditEntry {
         id: AUDIT_SEQ.fetch_add(1, Ordering::Relaxed),
-        timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+        timestamp: chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(),
         tool: tool.to_owned(),
         ok,
         elapsed_ms,

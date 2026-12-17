@@ -22,7 +22,7 @@ import {
 } from '@mui/material'
 import { Channel } from '@tauri-apps/api/core'
 import { useLockFn } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BaseEmpty, BasePage } from '@/components/base'
@@ -307,6 +307,8 @@ const UnlockPage = () => {
   const [unlockItems, setUnlockItems] = useState<UnlockItem[]>([])
   const unlockItemsRef = useRef<UnlockItem[]>([])
   const mountedRef = useRef(true)
+  const [isLoadingItems, setIsLoadingItems] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [isCheckingAll, setIsCheckingAll] = useState(false)
   const [loadingItems, setLoadingItems] = useState<string[]>([])
 
@@ -318,8 +320,7 @@ const UnlockPage = () => {
     }
   }
 
-  useEffect(() => {
-    mountedRef.current = true
+  const loadUnlockItems = useCallback(async () => {
     let storedItems: UnlockItem[] = []
     try {
       const itemsJson = localStorage.getItem(UNLOCK_RESULTS_STORAGE_KEY)
@@ -332,36 +333,48 @@ const UnlockPage = () => {
       console.error('Failed to load results from storage:', err)
     }
 
-    void (async () => {
-      try {
-        const defaultItems = await getUnlockItems()
-        const existingMap = new Map(
-          storedItems.map((item) => [normalizeUnlockName(item.name), item]),
-        )
-        const mergedItems = defaultItems.map((item) => {
-          const matchedItem = existingMap.get(normalizeUnlockName(item.name))
-          const merged = matchedItem
-            ? { ...matchedItem, name: item.name }
-            : item
-          return normalizeUnlockItem(merged)
-        })
+    if (mountedRef.current) {
+      setIsLoadingItems(true)
+      setLoadError(null)
+    }
 
-        const sortedItems = mergedItems.sort((a, b) =>
-          a.name.localeCompare(b.name),
-        )
-        if (!mountedRef.current) return
-        unlockItemsRef.current = sortedItems
-        setUnlockItems(sortedItems)
-      } catch (err: unknown) {
-        console.error('Failed to get unlock items:', err)
+    try {
+      const defaultItems = await getUnlockItems()
+      const existingMap = new Map(
+        storedItems.map((item) => [normalizeUnlockName(item.name), item]),
+      )
+      const mergedItems = defaultItems.map((item) => {
+        const matchedItem = existingMap.get(normalizeUnlockName(item.name))
+        const merged = matchedItem ? { ...matchedItem, name: item.name } : item
+        return normalizeUnlockItem(merged)
+      })
+
+      const sortedItems = mergedItems.sort((a, b) =>
+        a.name.localeCompare(b.name),
+      )
+      if (!mountedRef.current) return
+      unlockItemsRef.current = sortedItems
+      setUnlockItems(sortedItems)
+    } catch (err: unknown) {
+      console.error('Failed to get unlock items:', err)
+      if (mountedRef.current) {
+        setLoadError(err instanceof Error ? err.message : String(err))
       }
-    })()
-    return () => {
-      mountedRef.current = false
+    } finally {
+      if (mountedRef.current) {
+        setIsLoadingItems(false)
+      }
     }
   }, [])
 
-  // 执行全部项目检测
+  useEffect(() => {
+    mountedRef.current = true
+    void loadUnlockItems()
+    return () => {
+      mountedRef.current = false
+    }
+  }, [loadUnlockItems])
+
   const checkAllMedia = useLockFn(async () => {
     const onComplete = new Channel<UnlockItem>((result) => {
       const updatedItems = unlockItemsRef.current.map((item) =>
@@ -389,7 +402,14 @@ const UnlockPage = () => {
       }
     } catch (err: unknown) {
       if (mountedRef.current) {
-        showNotice.error('tests.unlock.page.messages.detectionTimeout', err)
+        const message = err instanceof Error ? err.message : String(err)
+        const isTimeout = /timed?\s*out/i.test(message)
+        showNotice.error(
+          isTimeout
+            ? 'tests.unlock.page.messages.detectionTimeout'
+            : 'shared.feedback.errors.operationFailed',
+          err,
+        )
       }
       console.error('Failed to check media unlock:', err)
     } finally {
@@ -400,7 +420,6 @@ const UnlockPage = () => {
     }
   })
 
-  // 检测单个流媒体服务
   const checkSingleMedia = async (name: string) => {
     setLoadingItems((items) => [...items, name])
     try {
@@ -521,12 +540,31 @@ const UnlockPage = () => {
         <Box
           sx={{
             display: 'flex',
+            flexDirection: 'column',
             justifyContent: 'center',
             alignItems: 'center',
+            gap: 2,
             height: '50%',
           }}
         >
-          <BaseEmpty textKey="tests.unlock.page.empty" />
+          {isLoadingItems ? (
+            <CircularProgress />
+          ) : loadError ? (
+            <>
+              <Alert severity="error">
+                {loadError || t('shared.feedback.errors.operationFailed')}
+              </Alert>
+              <Button
+                variant="contained"
+                size="small"
+                onClick={loadUnlockItems}
+              >
+                {t('shared.actions.retry')}
+              </Button>
+            </>
+          ) : (
+            <BaseEmpty textKey="tests.unlock.page.empty" />
+          )}
         </Box>
       ) : (
         <Grid container spacing={1.5} columns={{ xs: 1, sm: 2, md: 3 }}>
@@ -538,7 +576,7 @@ const UnlockPage = () => {
                   height: '100%',
                   borderRadius: 2,
                   borderLeft: `4px solid ${getStateBorderColor(item.state)}`,
-                  backgroundColor: isDark ? '#282a36' : '#ffffff',
+                  backgroundColor: 'background.paper',
                   position: 'relative',
                   overflow: 'hidden',
                   '&:hover': {

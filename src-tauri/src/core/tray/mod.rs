@@ -20,10 +20,9 @@ use tokio::fs;
 use super::handle;
 use anyhow::Result;
 use smartstring::alias::String;
-use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::LazyLock;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Wry,
     menu::{CheckMenuItem, IsMenuItem, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
@@ -34,7 +33,7 @@ mod menu_def;
 mod speed_task;
 use menu_def::{MenuIds, MenuTexts};
 
-// TODO: 是否需要将可变菜单抽离存储起来，后续直接更新对应菜单实例，无需重新创建菜单(待考虑)
+// TODO: Consider separating dynamic menu items to update instances in place without rebuilding the menu.
 
 type ProxyMenuItem = (Option<Submenu<Wry>>, Vec<Box<dyn IsMenuItem<Wry>>>);
 
@@ -51,6 +50,9 @@ static TOOLTIP_VERSION: LazyLock<&'static str> = LazyLock::new(|| {
 
 #[derive(Clone, Copy)]
 struct TrayMenuOptions {
+    system_proxy_enabled: bool,
+    tun_mode_enabled: bool,
+    tun_mode_available: bool,
     is_lightweight_mode: bool,
     include_proxy_groups: bool,
 }
@@ -64,17 +66,43 @@ enum IconKind {
     Tun,
 }
 
+enum IconBytes {
+    Static(&'static [u8]),
+    Cached(Arc<[u8]>),
+}
+
+impl std::ops::Deref for IconBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Static(bytes) => bytes,
+            Self::Cached(bytes) => bytes,
+        }
+    }
+}
+
+struct CachedTrayIcon {
+    path: std::string::String,
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+    bytes: Arc<[u8]>,
+}
+
+static CUSTOM_ICON_CACHE: LazyLock<parking_lot::Mutex<HashMap<&'static str, CachedTrayIcon>>> =
+    LazyLock::new(|| parking_lot::Mutex::new(HashMap::new()));
+
 pub struct Tray {
     limiter: SystemLimiter,
-    /// Menu clicks get their own budget: sharing `limiter` with the tray-icon
-    /// click dropped the second of two quick menu actions.
-    menu_limiter: SystemLimiter,
+    /// Menu clicks get their own per-item budget so clicking two different menu
+    /// items quickly does not drop the second action.
+    menu_last_handled: parking_lot::Mutex<HashMap<String, Instant>>,
     #[cfg(target_os = "macos")]
     speed_controller: speed_task::TraySpeedController,
 }
 
 impl TrayState {
-    async fn get_tray_icon(verge: &IVerge) -> (bool, Cow<'_, [u8]>) {
+    async fn get_tray_icon(verge: &IVerge) -> (bool, IconBytes) {
         let tun_mode = verge.enable_tun_mode.unwrap_or(false) && crate::core::runstate::RUN_STATE.state().tun_capable();
         let system_mode = verge.enable_system_proxy.unwrap_or(false);
         let kind = if tun_mode {
@@ -87,25 +115,64 @@ impl TrayState {
         Self::load_icon(verge, kind).await
     }
 
-    async fn load_icon(verge: &IVerge, kind: IconKind) -> (bool, Cow<'_, [u8]>) {
+    async fn load_custom_icon(icon_name: &'static str) -> Option<IconBytes> {
+        let Ok(Some(path)) = find_target_icons(icon_name) else {
+            return None;
+        };
+
+        if let Ok(meta) = fs::metadata(path.as_str()).await {
+            let modified = meta.modified().ok();
+            let len = meta.len();
+            if modified.is_some()
+                && let Some(cached) = {
+                    let cache = CUSTOM_ICON_CACHE.lock();
+                    cache
+                        .get(icon_name)
+                        .filter(|entry| entry.path == path && entry.modified == modified && entry.len == len)
+                        .map(|entry| Arc::clone(&entry.bytes))
+                }
+            {
+                return Some(IconBytes::Cached(cached));
+            }
+        }
+
+        let mut file = fs::File::open(path.as_str()).await.ok()?;
+        let meta = file.metadata().await.ok()?;
+        let modified = meta.modified().ok();
+        let len = meta.len();
+        let mut data = Vec::with_capacity(len as usize);
+        tokio::io::AsyncReadExt::read_to_end(&mut file, &mut data).await.ok()?;
+        let bytes: Arc<[u8]> = Arc::from(data);
+        if modified.is_some() {
+            CUSTOM_ICON_CACHE.lock().insert(
+                icon_name,
+                CachedTrayIcon {
+                    path,
+                    modified,
+                    len,
+                    bytes: Arc::clone(&bytes),
+                },
+            );
+        }
+        Some(IconBytes::Cached(bytes))
+    }
+
+    async fn load_icon(verge: &IVerge, kind: IconKind) -> (bool, IconBytes) {
         let (custom_enabled, icon_name) = match kind {
             IconKind::Common => (verge.common_tray_icon.unwrap_or(false), "common"),
             IconKind::SysProxy => (verge.sysproxy_tray_icon.unwrap_or(false), "sysproxy"),
             IconKind::Tun => (verge.tun_tray_icon.unwrap_or(false), "tun"),
         };
 
-        if custom_enabled
-            && let Ok(Some(path)) = find_target_icons(icon_name)
-            && let Ok(data) = fs::read(path).await
-        {
-            return (true, Cow::Owned(data));
+        if custom_enabled && let Some(bytes) = Self::load_custom_icon(icon_name).await {
+            return (true, bytes);
         }
 
         Self::default_icon(verge, kind)
     }
 
     #[allow(clippy::missing_const_for_fn)]
-    fn default_icon(verge: &IVerge, kind: IconKind) -> (bool, Cow<'_, [u8]>) {
+    fn default_icon(verge: &IVerge, kind: IconKind) -> (bool, IconBytes) {
         #[cfg(target_os = "macos")]
         {
             let is_mono = verge.tray_icon.as_deref().unwrap_or("monochrome") == "monochrome";
@@ -113,11 +180,11 @@ impl TrayState {
                 return (
                     false,
                     match kind {
-                        IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-mono.ico")),
+                        IconKind::Common => IconBytes::Static(include_bytes!("../../../icons/tray-icon-mono.ico")),
                         IconKind::SysProxy => {
-                            Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico"))
+                            IconBytes::Static(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico"))
                         }
-                        IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
+                        IconKind::Tun => IconBytes::Static(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
                     },
                 );
             }
@@ -129,9 +196,9 @@ impl TrayState {
         (
             false,
             match kind {
-                IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon.ico")),
-                IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys.ico")),
-                IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun.ico")),
+                IconKind::Common => IconBytes::Static(include_bytes!("../../../icons/tray-icon.ico")),
+                IconKind::SysProxy => IconBytes::Static(include_bytes!("../../../icons/tray-icon-sys.ico")),
+                IconKind::Tun => IconBytes::Static(include_bytes!("../../../icons/tray-icon-tun.ico")),
             },
         )
     }
@@ -142,7 +209,7 @@ impl Default for Tray {
     fn default() -> Self {
         Self {
             limiter: Limiter::new(Duration::from_millis(TRAY_CLICK_DEBOUNCE_MS), SystemClock),
-            menu_limiter: Limiter::new(Duration::from_millis(50), SystemClock),
+            menu_last_handled: parking_lot::Mutex::new(HashMap::new()),
             #[cfg(target_os = "macos")]
             speed_controller: speed_task::TraySpeedController::new(),
         }
@@ -158,7 +225,11 @@ impl Tray {
 
     pub async fn init(&self) -> Result<()> {
         if handle::Handle::global().is_exiting() {
-            logging!(debug, Type::Tray, "应用正在退出，跳过托盘初始化");
+            logging!(
+                debug,
+                Type::Tray,
+                "Application is exiting, skipping tray initialization"
+            );
             return Ok(());
         }
 
@@ -181,7 +252,11 @@ impl Tray {
 
     pub async fn update_click_behavior(&self) -> Result<()> {
         if handle::Handle::global().is_exiting() {
-            logging!(debug, Type::Tray, "应用正在退出，跳过托盘点击行为更新");
+            logging!(
+                debug,
+                Type::Tray,
+                "Application is exiting, skipping tray click behavior update"
+            );
             return Ok(());
         }
 
@@ -200,7 +275,7 @@ impl Tray {
 
     pub async fn update_menu(&self) -> Result<()> {
         if handle::Handle::global().is_exiting() {
-            logging!(debug, Type::Tray, "应用正在退出，跳过托盘菜单更新");
+            logging!(debug, Type::Tray, "Application is exiting, skipping tray menu update");
             return Ok(());
         }
         let app_handle = handle::Handle::app_handle();
@@ -239,32 +314,38 @@ impl Tray {
 
         let menu = create_tray_menu(
             app_handle,
+            &verge,
             Some(mode.as_str()),
-            *system_proxy,
-            *tun_mode,
-            tun_mode_available,
             profiles_preview,
             TrayMenuOptions {
+                system_proxy_enabled: *system_proxy,
+                tun_mode_enabled: *tun_mode,
+                tun_mode_available,
                 is_lightweight_mode,
                 include_proxy_groups,
             },
         )
         .await?;
 
-        if MENU_UPDATE_GEN.load(std::sync::atomic::Ordering::Acquire) != generation {
-            logging!(debug, Type::Tray, "跳过过时的托盘菜单更新");
-            return Ok(());
+        // Serialize the generation check and `set_menu` so an older builder cannot overwrite a newer menu.
+        static MENU_APPLY_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        {
+            let _apply_guard = MENU_APPLY_LOCK.lock();
+            if MENU_UPDATE_GEN.load(std::sync::atomic::Ordering::Acquire) != generation {
+                logging!(debug, Type::Tray, "Skipping stale tray menu update");
+                return Ok(());
+            }
+
+            logging_error!(Type::Tray, tray.set_menu(Some(menu)));
         }
 
-        logging_error!(Type::Tray, tray.set_menu(Some(menu)));
-
-        logging!(debug, Type::Tray, "托盘菜单更新成功");
+        logging!(debug, Type::Tray, "Tray menu updated successfully");
         Ok(())
     }
 
     pub async fn update_icon(&self, verge: &IVerge) -> Result<()> {
         if handle::Handle::global().is_exiting() {
-            logging!(debug, Type::Tray, "应用正在退出，跳过托盘图标更新");
+            logging!(debug, Type::Tray, "Application is exiting, skipping tray icon update");
             return Ok(());
         }
 
@@ -296,7 +377,11 @@ impl Tray {
 
     pub async fn update_tooltip(&self) -> Result<()> {
         if handle::Handle::global().is_exiting() {
-            logging!(debug, Type::Tray, "应用正在退出，跳过托盘提示更新");
+            logging!(
+                debug,
+                Type::Tray,
+                "Application is exiting, skipping tray tooltip update"
+            );
             return Ok(());
         }
 
@@ -353,7 +438,11 @@ impl Tray {
 
     pub async fn update_part(&self) -> Result<()> {
         if handle::Handle::global().is_exiting() {
-            logging!(debug, Type::Tray, "应用正在退出，跳过托盘局部更新");
+            logging!(
+                debug,
+                Type::Tray,
+                "Application is exiting, skipping partial tray update"
+            );
             return Ok(());
         }
         let verge = Config::verge().await.data_arc();
@@ -375,11 +464,11 @@ impl Tray {
 
     async fn create_tray_from_handle(&self, app_handle: &AppHandle) -> Result<()> {
         if handle::Handle::global().is_exiting() {
-            logging!(debug, Type::Tray, "应用正在退出，跳过托盘创建");
+            logging!(debug, Type::Tray, "Application is exiting, skipping tray creation");
             return Ok(());
         }
 
-        logging!(info, Type::Tray, "正在从AppHandle创建系统托盘");
+        logging!(info, Type::Tray, "Creating system tray from AppHandle");
 
         let verge = Config::verge().await.data_arc();
 
@@ -421,10 +510,29 @@ impl Tray {
         allow
     }
 
-    fn should_handle_menu_event(&self) -> bool {
-        let allow = self.menu_limiter.check();
+    fn should_handle_menu_event(&self, menu_id: &str) -> bool {
+        const MENU_EVENT_DEBOUNCE: Duration = Duration::from_millis(50);
+
+        let now = Instant::now();
+        let allow = {
+            let mut last_handled = self.menu_last_handled.lock();
+            if last_handled.len() > 64 {
+                last_handled.retain(|_, seen_at| now.saturating_duration_since(*seen_at) < MENU_EVENT_DEBOUNCE);
+            }
+            if let Some(seen_at) = last_handled.get_mut(menu_id) {
+                if now.saturating_duration_since(*seen_at) < MENU_EVENT_DEBOUNCE {
+                    false
+                } else {
+                    *seen_at = now;
+                    true
+                }
+            } else {
+                last_handled.insert(menu_id.into(), now);
+                true
+            }
+        };
         if !allow {
-            logging!(debug, Type::Tray, "menu event rate limited");
+            logging!(debug, Type::Tray, "menu event rate limited: {menu_id}");
         }
         allow
     }
@@ -444,7 +552,7 @@ fn create_hotkeys(hotkeys: &Option<Vec<String>>) -> HashMap<&str, &str> {
                     let mut parts = item.split(',');
                     match (parts.next(), parts.next()) {
                         (Some(func), Some(key)) => {
-                            // 托盘菜单的 `accelerator` 在 Linux/Windows 下不支持小键盘按键，Windows 下也不支持 Win 键（前端上报为 `CMD`）
+                            // Tray menu accelerators do not support Numpad keys on Linux/Windows or the Win key (reported as `CMD`) on Windows.
                             let uppercase_key = key.to_uppercase();
                             let unsupported =
                                 uppercase_key.contains("NUMPAD") || (cfg!(windows) && uppercase_key.contains("CMD"));
@@ -511,7 +619,7 @@ fn create_subcreate_proxy_menu_item(
     let proxy_submenus: Vec<Submenu<Wry>> = {
         let mut submenus: Vec<(String, usize, Submenu<Wry>)> = Vec::new();
 
-        // TODO: 应用启动时，内核还未启动完全，无法获取代理节点信息
+        // TODO: Core may not be fully started at app launch, so proxy node info may be unavailable yet.
         if let Some(proxy_nodes_data) = proxy_nodes_data {
             for (group_name, group_data) in proxy_nodes_data.proxies.iter() {
                 let should_show = match proxy_mode {
@@ -636,21 +744,18 @@ fn create_proxy_menu_item(
 
 async fn create_tray_menu(
     app_handle: &AppHandle,
+    verge_settings: &IVerge,
     mode: Option<&str>,
-    system_proxy_enabled: bool,
-    tun_mode_enabled: bool,
-    tun_mode_available: bool,
     profiles_preview: Vec<IProfilePreview<'_>>,
     options: TrayMenuOptions,
 ) -> Result<tauri::menu::Menu<Wry>> {
     let current_proxy_mode = mode.unwrap_or("");
 
-    let mut verge_settings = Config::verge().await.latest_arc();
-    let fetch_proxy_groups =
+    let include_proxy_groups =
         options.include_proxy_groups && verge_settings.tray_proxy_groups_display_mode.as_deref() != Some("disable");
 
     // TODO: should update tray menu again when it was timeout error
-    let (proxy_nodes_data, runtime_proxy_groups_order) = if fetch_proxy_groups {
+    let (proxy_nodes_data, runtime_proxy_groups_order) = if include_proxy_groups {
         let proxy_nodes_data =
             tokio::time::timeout(Duration::from_millis(1000), handle::Handle::mihomo().get_proxies())
                 .await
@@ -678,16 +783,10 @@ async fn create_tray_menu(
         (None, None)
     };
 
-    if fetch_proxy_groups {
-        verge_settings = Config::verge().await.latest_arc();
-    }
-
     let tray_proxy_groups_display_mode = verge_settings
         .tray_proxy_groups_display_mode
         .as_deref()
         .unwrap_or("default");
-    let include_proxy_groups =
-        options.include_proxy_groups && verge_settings.tray_proxy_groups_display_mode.as_deref() != Some("disable");
 
     let proxy_group_order_map = runtime_proxy_groups_order;
 
@@ -788,7 +887,7 @@ async fn create_tray_menu(
         MenuIds::SYSTEM_PROXY,
         &texts.system_proxy,
         true,
-        system_proxy_enabled,
+        options.system_proxy_enabled,
         hotkeys.get("toggle_system_proxy").copied(),
     )?;
 
@@ -796,8 +895,8 @@ async fn create_tray_menu(
         app_handle,
         MenuIds::TUN_MODE,
         &texts.tun_mode,
-        tun_mode_available,
-        tun_mode_enabled,
+        options.tun_mode_available,
+        options.tun_mode_enabled,
         hotkeys.get("toggle_tun_mode").copied(),
     )?;
 
@@ -955,8 +1054,8 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
                         WindowManager::show_main_window().await;
                     };
                 }
-                // tray_menu 模式下菜单由系统原生展示（见 set_show_menu_on_left_click），
-                // 左键点击事件无需额外处理
+                // In tray_menu mode, the native menu is shown via set_show_menu_on_left_click;
+                // no extra handling is needed on left click.
                 TrayAction::TrayMenu => {}
                 TrayAction::Unknown => {
                     logging!(warn, Type::Tray, "invalid tray event: {}", verge_tray_event);
@@ -967,10 +1066,11 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
 }
 
 fn on_menu_event(_: &AppHandle, event: MenuEvent) {
-    if !Tray::global().should_handle_menu_event() {
+    let menu_id = event.id.as_ref();
+    if menu_id.is_empty() {
         return;
     }
-    if event.id.as_ref().is_empty() {
+    if !Tray::global().should_handle_menu_event(menu_id) {
         return;
     }
     AsyncHandler::spawn(|| async move {
@@ -982,7 +1082,7 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
                 }
             }
             MenuIds::DASHBOARD => {
-                logging!(info, Type::Tray, "托盘菜单点击: 打开窗口");
+                logging!(info, Type::Tray, "Tray menu click: open window");
                 if !lightweight::exit_lightweight_mode().await {
                     WindowManager::show_main_window().await;
                 };
@@ -1059,4 +1159,19 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_debounce_is_scoped_per_menu_id() {
+        let tray = Tray::default();
+
+        assert!(tray.should_handle_menu_event(MenuIds::SYSTEM_PROXY));
+        assert!(tray.should_handle_menu_event(MenuIds::TUN_MODE));
+        assert!(!tray.should_handle_menu_event(MenuIds::SYSTEM_PROXY));
+        assert!(!tray.should_handle_menu_event(MenuIds::TUN_MODE));
+    }
 }

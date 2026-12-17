@@ -185,4 +185,69 @@ describe('uri-parser', () => {
       parseUri('shadowquic://user:pass@sq.example.com:443#SQ'),
     ).toThrow()
   })
+
+  test('rejects malformed ss and ssr credentials', () => {
+    expect(() => parseUri('ss://invaliduserinfo@ss.example.com:443')).toThrow()
+    expect(() => parseUri('ss://:secret@ss.example.com:443')).toThrow()
+    expect(() => parseUri('ss://aes-128-gcm:@ss.example.com:443')).toThrow()
+    expect(() =>
+      parseUri(`ss://${btoa('invaliduserinfo')}@ss.example.com:443`),
+    ).toThrow()
+    expect(() =>
+      parseUri(`ss://${btoa('aes-128-gcm:')}@ss.example.com:443`),
+    ).toThrow()
+
+    expect(() =>
+      parseUri(`ssr://${btoa('ssr.example.com:443:origin:aes-256-cfb')}`),
+    ).toThrow()
+    expect(() =>
+      parseUri(`ssr://${btoa('ssr.example.com:443:origin::plain:')}`),
+    ).toThrow()
+
+    const validSsr = parseUri(
+      `ssr://${btoa('ssr.example.com:443:origin:aes-256-cfb:plain:c2VjcmV0')}`,
+    )
+    expect(validSsr.type).toBe('ssr')
+    if (validSsr.type === 'ssr') {
+      expect(validSsr.cipher).toBe('aes-256-cfb')
+      expect(validSsr.password).toBe('secret')
+    }
+  })
+
+  test('uses default port when omitted and rejects invalid explicit ports', () => {
+    const trojanDefault = parseUri('trojan://secret@example.com#TrojanDefault')
+    expect(trojanDefault.type).toBe('trojan')
+    if (trojanDefault.type === 'trojan') {
+      expect(trojanDefault.port).toBe(443)
+    }
+
+    const httpDefault = parseUri('http://proxy.example.com#HttpDefault')
+    expect(httpDefault.type).toBe('http')
+    if (httpDefault.type === 'http') {
+      expect(httpDefault.port).toBe(80)
+    }
+
+    expect(() => parseUri('trojan://secret@example.com:0')).toThrow()
+    expect(() => parseUri('trojan://secret@example.com:99999')).toThrow()
+    expect(() => parseUri('trojan://secret@example.com:-1')).toThrow()
+    expect(() => parseUri('trojan://secret@example.com:80abc')).toThrow()
+  })
+
+  test('trims and filters empty entries in hysteria alpn list', () => {
+    const hy = parseUri(
+      'hysteria://hy.example.com:443?alpn=%20h3%20,%20,h2%20&auth=pw#HyAlpn',
+    )
+    expect(hy.type).toBe('hysteria')
+    if (hy.type === 'hysteria') {
+      expect(hy.alpn).toEqual(['h3', 'h2'])
+    }
+
+    const hyEmpty = parseUri(
+      'hysteria://hy.example.com:443?alpn=%20,%20&auth=pw#HyEmptyAlpn',
+    )
+    expect(hyEmpty.type).toBe('hysteria')
+    if (hyEmpty.type === 'hysteria') {
+      expect(hyEmpty.alpn).toBeUndefined()
+    }
+  })
 })

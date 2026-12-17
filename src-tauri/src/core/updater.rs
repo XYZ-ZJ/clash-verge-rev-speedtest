@@ -12,8 +12,8 @@ use std::{
 use tauri_plugin_updater::{Update, UpdaterExt as _};
 use tokio_util::sync::CancellationToken;
 
-/// Serializes `install_update` so concurrent install requests cannot race
-/// on the shared update cache.
+/// Serializes `install_update` and `try_install_on_startup` so concurrent install
+/// requests cannot race on the shared update cache.
 static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub struct SilentUpdater {
@@ -337,6 +337,8 @@ impl SilentUpdater {
 
     /// Installs a newer cached update before normal startup, if the user confirms.
     pub async fn try_install_on_startup(&self, app_handle: &tauri::AppHandle) -> bool {
+        let _install_lock = INSTALL_LOCK.lock().await;
+
         if !Config::verge().await.latest_arc().auto_check_update.unwrap_or(true) {
             Self::delete_cache();
             return false;

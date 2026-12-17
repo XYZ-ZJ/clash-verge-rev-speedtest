@@ -7,6 +7,7 @@ import {
   VisibilityOutlined,
 } from '@mui/icons-material'
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -53,30 +54,33 @@ const IP_REFRESH_SECONDS = 300
 const COUNTDOWN_TICK_INTERVAL = 5_000
 const IP_INFO_CACHE_KEY = 'cv_ip_info_cache'
 
-const InfoItem = memo(({ label, value }: { label: string; value?: string }) => (
-  <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
-    <Typography
-      variant="body2"
-      color="text.secondary"
-      sx={{ minWidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
-    >
-      {label}:
-    </Typography>
-    <Typography
-      variant="body2"
-      sx={{
-        ml: 0.5,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        wordBreak: 'break-word',
-        whiteSpace: 'normal',
-        flexGrow: 1,
-      }}
-    >
-      {value || 'Unknown'}
-    </Typography>
-  </Box>
-))
+const InfoItem = memo(({ label, value }: { label: string; value?: string }) => {
+  const { t } = useTranslation()
+  return (
+    <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{ minWidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
+      >
+        {label}:
+      </Typography>
+      <Typography
+        variant="body2"
+        sx={{
+          ml: 0.5,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          wordBreak: 'break-word',
+          whiteSpace: 'normal',
+          flexGrow: 1,
+        }}
+      >
+        {value || t('home.components.ipInfo.labels.unknown')}
+      </Typography>
+    </Box>
+  )
+})
 
 const getRiskLevelText = (level: RiskLevel, t: (key: string) => string) => {
   switch (level) {
@@ -403,7 +407,7 @@ export const IpInfoCard = () => {
         </Box>
       )
       break
-    case !!error:
+    case !!error && !ipInfo:
       mainElement = (
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
           <Box
@@ -567,6 +571,40 @@ export const IpInfoCard = () => {
     default: // Normal render
       mainElement = (
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+          {error && (
+            <Alert
+              severity="error"
+              sx={{
+                mb: 0.75,
+                py: 0,
+                px: 1,
+                alignItems: 'center',
+                '& .MuiAlert-message': {
+                  py: 0.5,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                },
+              }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => mutate()}
+                  disabled={isFetching}
+                >
+                  {t('shared.actions.retry')}
+                </Button>
+              }
+            >
+              <Typography variant="caption" noWrap>
+                {error instanceof Error
+                  ? error.message
+                  : typeof error === 'string' && error
+                    ? error
+                    : t('home.components.ipInfo.errors.load')}
+              </Typography>
+            </Alert>
+          )}
           <Box
             sx={{
               display: 'flex',

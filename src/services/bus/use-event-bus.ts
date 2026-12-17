@@ -22,7 +22,9 @@ export const useEventBus = (
 
   useEffect(() => {
     const revalidateKeys = (keys: readonly string[]) => {
-      void revalidateQueries(keys.map((key) => [key]))
+      void Promise.resolve(revalidateQueries(keys.map((key) => [key]))).catch(
+        () => {},
+      )
     }
     const { readPendingFailures } = reads
     const readRunState = () => {
@@ -73,7 +75,7 @@ export const useEventBus = (
     return () => {
       disposed = true
       for (const unlisten of unlisteners.splice(0)) unlisten()
-      void unlistenFocus.then((unlisten) => unlisten())
+      void unlistenFocus.then((unlisten) => unlisten()).catch(console.warn)
     }
   }, [dispatch, reads])
 }

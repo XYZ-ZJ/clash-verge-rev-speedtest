@@ -33,12 +33,21 @@ interface TabButtonProps {
   hasIndicator?: boolean
 }
 
-// Tab组件
 const TabButton: FC<TabButtonProps> = memo(
   ({ isActive, onClick, icon: Icon, label, hasIndicator = false }) => (
     <Paper
+      role="button"
+      tabIndex={0}
+      aria-pressed={isActive}
+      aria-label={label}
       elevation={isActive ? 2 : 0}
       onClick={onClick}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onClick()
+        }
+      }}
       sx={{
         cursor: 'pointer',
         px: 2,
@@ -98,7 +107,6 @@ interface TabDescriptionProps {
   tooltipTitle: string
 }
 
-// 描述文本组件
 const TabDescription: FC<TabDescriptionProps> = memo(
   ({ description, tooltipTitle }) => (
     <Fade in={true} timeout={200}>

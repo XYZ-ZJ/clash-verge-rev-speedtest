@@ -48,7 +48,7 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
     routeExcludeAddress: string
     autoRedirect: boolean
     autoDetectInterface: boolean
-    dnsHijack: string[]
+    dnsHijack: string
     strictRoute: boolean
     mtu: number | undefined
     dnsMode: string
@@ -59,7 +59,7 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
     routeExcludeAddress: '',
     autoRedirect: false,
     autoDetectInterface: true,
-    dnsHijack: ['any:53', 'tcp://any:53'],
+    dnsHijack: 'any:53,tcp://any:53',
     strictRoute: true,
     mtu: 1500,
     dnsMode: '',
@@ -92,7 +92,9 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
         ),
         autoRedirect: computedAutoRedirect,
         autoDetectInterface: clash?.tun['auto-detect-interface'] ?? true,
-        dnsHijack: clash?.tun['dns-hijack'] ?? ['any:53', 'tcp://any:53'],
+        dnsHijack: (
+          clash?.tun['dns-hijack'] ?? ['any:53', 'tcp://any:53']
+        ).join(','),
         strictRoute: clash?.tun['strict-route'] ?? true,
         mtu: clash?.tun.mtu ?? 1500,
         dnsMode: clash?.tun['dns-mode'] ?? '',
@@ -128,7 +130,10 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
             }
           : {}),
         'auto-detect-interface': values.autoDetectInterface,
-        'dns-hijack': values.dnsHijack[0] === '' ? [] : values.dnsHijack,
+        'dns-hijack': values.dnsHijack
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
         'dns-mode': values.dnsMode,
         'strict-route': values.strictRoute,
         mtu:
@@ -190,7 +195,7 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
                 routeExcludeAddress: '',
                 autoRedirect: false,
                 autoDetectInterface: true,
-                dnsHijack: ['any:53', 'tcp://any:53'],
+                dnsHijack: 'any:53,tcp://any:53',
                 strictRoute: true,
                 mtu: 1500,
                 dnsMode: '',
@@ -340,10 +345,10 @@ export function TunViewer({ ref }: { ref?: Ref<DialogRef> }) {
             autoCapitalize="off"
             spellCheck="false"
             sx={{ width: 250 }}
-            value={values.dnsHijack.join(',')}
+            value={values.dnsHijack}
             placeholder={t('settings.modals.tun.tooltips.dnsHijack')}
             onChange={(e) =>
-              setValues((v) => ({ ...v, dnsHijack: e.target.value.split(',') }))
+              setValues((v) => ({ ...v, dnsHijack: e.target.value }))
             }
           />
         </ListItem>

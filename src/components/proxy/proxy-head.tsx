@@ -12,10 +12,11 @@ import {
   SortRounded,
 } from '@mui/icons-material'
 import { Box, IconButton, TextField, type SxProps } from '@mui/material'
+import { useDebounceFn } from 'ahooks'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { BaseSearchBox } from '@/components/base'
+import { BaseSearchBox, type SearchState } from '@/components/base'
 import { useVerge } from '@/hooks/use-verge'
 import delayManager from '@/services/delay'
 import { showNotice } from '@/services/notice-service'
@@ -75,6 +76,23 @@ export const ProxyHead = ({
     delayManager.setUrl(groupName, testUrl?.trim() || url || defaultLatencyUrl)
   }, [groupName, testUrl, defaultLatencyUrl, url])
 
+  const { run: applyFilter, flush: flushFilter } = useDebounceFn(
+    (state: SearchState) => {
+      onHeadState({
+        filterText: state.text,
+        filterMatchCase: state.matchCase,
+        filterMatchWholeWord: state.matchWholeWord,
+        filterUseRegularExpression: state.useRegularExpression,
+      })
+    },
+    { wait: 600 },
+  )
+
+  useEffect(() => {
+    if (textState !== 'filter') flushFilter()
+  }, [textState, flushFilter])
+  useEffect(() => () => flushFilter(), [flushFilter])
+
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ...sx }}>
       <IconButton
@@ -91,10 +109,10 @@ export const ProxyHead = ({
         color="inherit"
         title={t('proxies.page.tooltips.delayCheck')}
         onClick={() => {
-          debugLog(`[ProxyHead] 点击延迟测试按钮，组: ${groupName}`)
+          debugLog(`[ProxyHead] Delay check clicked, group: ${groupName}`)
           // Remind the user that it is custom test url
           if (testUrl?.trim() && textState !== 'filter') {
-            debugLog(`[ProxyHead] 使用自定义测试URL: ${testUrl}`)
+            debugLog(`[ProxyHead] Using custom test URL: ${testUrl}`)
             onHeadState({ textState: 'url' })
           }
           if (testUrl?.trim() && !isValidUrl(testUrl)) {
@@ -169,20 +187,11 @@ export const ProxyHead = ({
         <Box sx={{ ml: 0.5, flex: '1 1 auto' }}>
           <BaseSearchBox
             autoFocus={autoFocus}
-            value={filterText}
-            searchState={{
-              matchCase: filterMatchCase,
-              matchWholeWord: filterMatchWholeWord,
-              useRegularExpression: filterUseRegularExpression,
-            }}
-            onSearch={(_, state) =>
-              onHeadState({
-                filterText: state.text,
-                filterMatchCase: state.matchCase,
-                filterMatchWholeWord: state.matchWholeWord,
-                filterUseRegularExpression: state.useRegularExpression,
-              })
-            }
+            defaultValue={filterText}
+            matchCase={filterMatchCase}
+            matchWholeWord={filterMatchWholeWord}
+            useRegularExpression={filterUseRegularExpression}
+            onSearch={(_, state) => applyFilter(state)}
           />
         </Box>
       )}

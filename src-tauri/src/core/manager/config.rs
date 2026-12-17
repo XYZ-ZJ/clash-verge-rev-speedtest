@@ -8,7 +8,7 @@ use crate::{
         handle,
         validate::{CoreConfigValidator, ValidationOutcome, ValidationSkipReason},
     },
-    utils::{dirs, help},
+    utils::dirs,
 };
 use anyhow::{Result, anyhow};
 use clash_verge_draft::DraftTransaction;
@@ -141,6 +141,38 @@ impl CoreManager {
         Ok(ConfigUpdateGuard(self))
     }
 
+    /// Waits up to `timeout` for an in-flight config update to settle and claims
+    /// the slot. Callers must NOT hold `Config::lock_config_write` or `lifecycle_lock`
+    /// while waiting, preserving lock order `config_update_in_progress -> config_write -> lifecycle_lock`.
+    pub(crate) async fn acquire_config_update(&self, timeout: Duration) -> Result<ConfigUpdateGuard<'_>> {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let notified = self.config_update_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+
+            if self.try_start_config_update() {
+                return Ok(ConfigUpdateGuard(self));
+            }
+            if handle::Handle::global().is_exiting() {
+                anyhow::bail!("application is exiting");
+            }
+            if tokio::time::Instant::now() >= deadline {
+                anyhow::bail!("configuration update is already running");
+            }
+
+            tokio::select! {
+                _ = &mut notified => {}
+                _ = tokio::time::sleep_until(deadline) => {
+                    if self.try_start_config_update() {
+                        return Ok(ConfigUpdateGuard(self));
+                    }
+                    anyhow::bail!("configuration update is already running");
+                }
+            }
+        }
+    }
+
     pub(crate) async fn update_config_in_patch(&self, _update: &ConfigUpdateGuard<'_>) -> Result<()> {
         if handle::Handle::global().is_exiting() {
             anyhow::bail!("application is exiting");
@@ -156,9 +188,6 @@ impl CoreManager {
     }
 
     pub async fn use_default_config(&self, status: NoticeStatus, message: &str) -> Result<()> {
-        use crate::constants::files::RUNTIME_CONFIG;
-
-        let runtime_path = dirs::app_home_dir()?.join(RUNTIME_CONFIG);
         let clash_config = &Config::clash().await.latest_arc().0;
 
         Config::runtime().await.edit_draft(|d| {
@@ -170,7 +199,7 @@ impl CoreManager {
             }
         });
 
-        help::save_yaml(&runtime_path, &clash_config, Some("# Clash Verge Runtime")).await?;
+        Config::generate_file().await?;
         handle::Handle::notice(status, message);
         Ok(())
     }
@@ -290,7 +319,7 @@ impl CoreManager {
         true
     }
 
-    async fn perform_config_update(&self, profiles: Option<&IProfiles>) -> Result<ValidationOutcome> {
+    pub(super) async fn perform_config_update(&self, profiles: Option<&IProfiles>) -> Result<ValidationOutcome> {
         let runtime = Config::runtime().await;
         let transaction = DraftTransaction::begin(vec![&runtime])?;
 

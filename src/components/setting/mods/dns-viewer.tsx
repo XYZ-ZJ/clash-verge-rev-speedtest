@@ -128,10 +128,25 @@ function formatHosts(hosts: unknown): string {
   Object.entries(hosts as Record<string, unknown>).forEach(
     ([domain, value]) => {
       if (Array.isArray(value)) {
-        const ipsStr = value.join(';')
+        const ipsStr = value
+          .flatMap((v) =>
+            String(v)
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+          )
+          .join(';')
         result.push(`${domain}=${ipsStr}`)
       } else {
-        result.push(`${domain}=${value}`)
+        const strVal = String(value ?? '')
+        const normalized = strVal.includes(',')
+          ? strVal
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .join(';')
+          : strVal
+        result.push(`${domain}=${normalized}`)
       }
     },
   )
@@ -143,13 +158,37 @@ function parseHosts(str: string): NameserverPolicy {
   const result: NameserverPolicy = {}
   if (!str) return result
 
-  str.split(',').forEach((item) => {
-    const parts = item.trim().split('=')
-    if (parts.length < 2) return
+  let lastDomain: string | null = null
 
+  str.split(',').forEach((item) => {
+    const trimmedItem = item.trim()
+    if (!trimmedItem) return
+
+    if (!trimmedItem.includes('=')) {
+      if (lastDomain !== null) {
+        const existing = result[lastDomain]
+        const nextValues = trimmedItem
+          .split(';')
+          .map((s) => s.trim())
+          .filter(Boolean)
+        if (nextValues.length > 0) {
+          const prevValues = Array.isArray(existing)
+            ? existing
+            : existing
+              ? [existing]
+              : []
+          result[lastDomain] = [...prevValues, ...nextValues]
+        }
+      }
+      return
+    }
+
+    const parts = trimmedItem.split('=')
     const domain = parts[0].trim()
+    if (!domain) return
     const valueStr = parts.slice(1).join('=').trim()
 
+    lastDomain = domain
     if (valueStr.includes(';')) {
       result[domain] = valueStr
         .split(';')
@@ -551,18 +590,25 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
         errorNotice: false,
       })
 
-      const validation = await validateDnsConfig()
-
-      if (validation.status !== 'valid') {
+      let validation: Awaited<ReturnType<typeof validateDnsConfig>>
+      try {
+        validation = await validateDnsConfig()
+      } catch (validationErr) {
         if (rollbackConfig) {
           await saveDnsConfig(rollbackConfig).catch((rollbackErr) => {
             console.error('Failed to rollback invalid DNS config:', rollbackErr)
           })
         }
-        const errorMsg =
-          validation.status === 'invalid'
-            ? validation.message
-            : 'Configuration validation skipped'
+        throw validationErr
+      }
+
+      if (validation.status === 'invalid') {
+        if (rollbackConfig) {
+          await saveDnsConfig(rollbackConfig).catch((rollbackErr) => {
+            console.error('Failed to rollback invalid DNS config:', rollbackErr)
+          })
+        }
+        const errorMsg = validation.message
         let cleanErrorMsg = errorMsg
 
         if (errorMsg.includes('level=error')) {
@@ -602,7 +648,19 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
       previousSavedConfigRef.current = config
       setOpen(false)
-      showNotice.success('settings.modals.dns.messages.saved')
+      if (validation.status === 'skipped') {
+        showNotice.info(
+          'settings.modals.dns.messages.saved',
+          'Configuration validation skipped',
+        )
+      } else if (validation.status === 'busy') {
+        showNotice.info(
+          'settings.modals.dns.messages.saved',
+          'Configuration validation busy',
+        )
+      } else {
+        showNotice.success('settings.modals.dns.messages.saved')
+      }
     } catch (err) {
       showNotice.error('settings.modals.dns.messages.configError', err)
     }

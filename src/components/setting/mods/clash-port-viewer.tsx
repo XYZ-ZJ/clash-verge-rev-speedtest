@@ -169,7 +169,7 @@ export const ClashPortViewer = forwardRef<ClashPortViewerRef>((_, ref) => {
     patch: Partial<ProxyPortSettings[ListenerKey]>,
   ) => setPorts((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }))
 
-  // 添加保存请求，防止GUI卡死
+  // Manage save request state to keep UI responsive
   const { loading, runAsync: saveSettings } = useRequest(
     async (settings: ProxyPortSettings) =>
       mutate(() => saveProxyPorts(settings), {
@@ -214,7 +214,7 @@ export const ClashPortViewer = forwardRef<ClashPortViewerRef>((_, ref) => {
       return
     }
 
-    // 端口冲突检测
+    // Check for duplicate ports
     const enabledPorts = [
       ports.mixedPort,
       ...listeners.filter(({ enabled }) => enabled).map(({ port }) => port),

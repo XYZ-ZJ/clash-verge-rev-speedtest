@@ -107,7 +107,7 @@ impl WebDavClient {
             .set_auth(reqwest_dav::Auth::Basic(config.username.into(), config.password.into()))
             .build()?;
 
-        // 直接使用 MKCOL；部分服务器的 depth-0 PROPFIND 会误报解码错误。
+        // Issue MKCOL directly; some servers report false decode errors on depth-0 PROPFIND.
         if let Err(e) = client.mkcol(dirs::BACKUP_DIR).await {
             self.handle_mkcol_error(e)?;
         } else {
@@ -131,7 +131,7 @@ impl WebDavClient {
             _ => (None, None),
         };
 
-        // 409 表示父目录不存在，不能按消息启发式处理。
+        // 409 means the parent directory does not exist; do not treat it heuristically by message.
         if status_code == Some(409) {
             logging!(
                 warn,
@@ -144,7 +144,7 @@ impl WebDavClient {
             ));
         }
 
-        // 405 是标准的已存在响应；部分服务器只在消息里说明。
+        // 405 is the standard already-exists response; some servers only indicate it in the message.
         let already_exists = status_code == Some(405)
             || message.is_some_and(|m| {
                 let m = m.to_ascii_lowercase();
@@ -368,7 +368,7 @@ fn build_webdav_redirect_policy(parsed_base_url: &tauri::Url) -> reqwest::redire
 
     reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 5 {
-            return attempt.error("重定向次数过多");
+            return attempt.error("Too many redirects");
         }
         let target = attempt.url();
         let same_scheme = target.scheme().eq_ignore_ascii_case(&base_scheme);
@@ -414,6 +414,13 @@ async fn collect_dir_entries(dir: PathBuf, prefix: &str) -> Result<Vec<(std::str
                     .ok_or_else(|| anyhow::Error::msg("Invalid file name encoding"))?;
                 let content = fs::read(&path).await?;
                 collected.push((format!("{prefix}/{file_name}"), content));
+            } else if meta.is_dir() {
+                logging!(
+                    warn,
+                    Type::Backup,
+                    "Skipping unexpected subdirectory in backup collection: {}",
+                    path.display()
+                );
             }
         }
     }
@@ -566,15 +573,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn collect_dir_entries_skips_symlinks() -> Result<(), Error> {
+    async fn collect_dir_entries_skips_symlinks_and_subdirs() -> Result<(), Error> {
         let dir = temp_test_dir("collect");
         fs::create_dir_all(&dir).await?;
         fs::write(dir.join("real.yaml"), b"content").await?;
+        fs::create_dir_all(dir.join("nested")).await?;
+        fs::write(dir.join("nested").join("ignored.yaml"), b"nested").await?;
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.join("real.yaml"), dir.join("link.yaml"))?;
 
         let entries = collect_dir_entries(dir.clone(), "profiles").await?;
-        assert_eq!(entries.len(), 1, "symlink entries must be skipped");
+        assert_eq!(entries.len(), 1, "symlinks and subdirectories must be skipped");
         assert_eq!(entries[0].0, "profiles/real.yaml");
 
         fs::remove_dir_all(&dir).await?;

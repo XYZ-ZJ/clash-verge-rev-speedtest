@@ -317,7 +317,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
               }))
             }
           >
-            {/* 1: 1天, 2: 7天, 3: 30天, 4: 90天*/}
+            {/* 1: 1 day, 2: 7 days, 3: 30 days, 4: 90 days */}
             {[
               {
                 key: t('settings.modals.misc.options.autoLogClean.never'),

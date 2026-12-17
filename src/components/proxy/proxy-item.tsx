@@ -57,7 +57,7 @@ export const ProxyItem = (props: Props) => {
   const type = unresolved ? member.ref.reason : (details?.type ?? '')
   const now = member.kind === 'group' ? member.group.now : undefined
 
-  // -1/<=0 为不显示，-2 为 loading
+  // -1 is untested (hidden), -2 is loading, >= 0 displays delay or Timeout/Error.
   const { delayValue, isPreset, timeout, onDelay } = useProxyDelayState(
     member,
     group.name,
@@ -75,7 +75,7 @@ export const ProxyItem = (props: Props) => {
           ({ palette: { mode, primary } }) => {
             const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
             const selectColor = mode === 'light' ? primary.main : primary.light
-            const showDelay = delayValue > 0
+            const showDelay = delayValue >= 0
 
             return {
               '&:hover .the-check': { display: !showDelay ? 'block' : 'none' },
@@ -160,7 +160,7 @@ export const ProxyItem = (props: Props) => {
                 void onDelay()
               }}
               sx={({ palette }) => ({
-                display: 'none', // hover 时显示
+                display: 'none',
                 ':hover': { bgcolor: alpha(palette.primary.main, 0.15) },
               })}
             >
@@ -168,8 +168,7 @@ export const ProxyItem = (props: Props) => {
             </Widget>
           )}
 
-          {!unresolved && delayValue > 0 && (
-            // 显示延迟
+          {!unresolved && delayValue >= 0 && (
             <Widget
               className="the-delay"
               onClick={(e) => {
@@ -186,8 +185,7 @@ export const ProxyItem = (props: Props) => {
             </Widget>
           )}
 
-          {!unresolved && delayValue !== -2 && delayValue <= 0 && selected && (
-            // 展示已选择的 icon
+          {!unresolved && delayValue !== -2 && delayValue < 0 && selected && (
             <CheckCircleOutlineRounded
               className="the-icon"
               sx={{ fontSize: 16 }}

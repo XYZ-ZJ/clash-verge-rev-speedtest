@@ -5,13 +5,15 @@ interface Props {
   onClick: () => void
   show: boolean
   sx?: SxProps<Theme>
+  ariaLabel?: string
 }
 
-export const ScrollTopButton = ({ onClick, show, sx }: Props) => {
+export const ScrollTopButton = ({ onClick, show, sx, ariaLabel }: Props) => {
   return (
     <Fade in={show}>
       <IconButton
         onClick={onClick}
+        aria-label={ariaLabel ?? 'Scroll to top'}
         sx={{
           position: 'absolute',
           bottom: '20px',

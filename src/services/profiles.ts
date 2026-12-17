@@ -81,6 +81,19 @@ async function runSwitches(current: string | null | undefined) {
             'profiles.page.feedback.notifications.switchBusy',
             2000,
           )
+        } else if (outcome?.status === 'invalid') {
+          showNotice.error(
+            'profiles.page.feedback.errors.switchFailed',
+            outcome.message,
+            4000,
+          )
+        } else if (outcome?.status === 'skipped' && !queued) {
+          showNotice.info(
+            outcome.reason === 'debounced'
+              ? 'profiles.page.feedback.notifications.switchBusy'
+              : 'shared.feedback.notifications.common.busy',
+            2000,
+          )
         }
         continue
       }

@@ -101,8 +101,21 @@ export function TrafficGraph({ ref }: { ref?: Ref<TrafficRef> }) {
       const list = listRef.current
       const lineStyle = styleRef.current
 
-      const width = canvas.width
-      const height = canvas.height
+      const rect = canvas.getBoundingClientRect()
+      const dpr = window.devicePixelRatio || 1
+      const cssWidth = rect.width || canvas.clientWidth || 310
+      const cssHeight = rect.height || canvas.clientHeight || 150
+      const pixelWidth = Math.max(1, Math.floor(cssWidth * dpr))
+      const pixelHeight = Math.max(1, Math.floor(cssHeight * dpr))
+
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth
+        canvas.height = pixelHeight
+      }
+      context.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+      const width = cssWidth
+      const height = cssHeight
       const dx = width / (maxPoint + 1)
       const dy = height / 7
       const l1 = dy

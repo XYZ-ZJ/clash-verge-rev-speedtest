@@ -326,17 +326,16 @@ impl Sysopt {
             let _drained = self.stop_proxy_guard_locked().await;
             return true;
         }
+        let duration_secs = verge.proxy_guard_duration.unwrap_or(30).clamp(1, 86_400);
         logging!(
             info,
             Type::Core,
             "Updating system proxy with duration: {} seconds",
-            verge.proxy_guard_duration.unwrap_or(30)
+            duration_secs
         );
         {
             let guard = self.access_guard();
-            guard
-                .write()
-                .set_interval(Duration::from_secs(verge.proxy_guard_duration.unwrap_or(30)));
+            guard.write().set_interval(Duration::from_secs(duration_secs));
         }
         logging!(info, Type::Core, "Starting system proxy guard...");
         {
@@ -543,7 +542,7 @@ impl Sysopt {
         let _guard_operation = self.guard_operation_lock.lock().await;
         let drained = self.stop_proxy_guard_locked().await;
 
-        // 直接关闭所有代理
+        // Disable all proxies directly.
         let (sys, auto) = {
             let (sys, auto) = &mut *proxy_state;
             sys.enable = false;

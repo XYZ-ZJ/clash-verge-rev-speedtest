@@ -335,8 +335,16 @@ impl NotificationSystem {
     }
 
     pub(crate) fn send_event(app_handle: AppHandle, event: FrontendEvent) {
-        let (event_name, Ok(payload)) = Self::serialize_event(event) else {
-            return;
+        let (event_name, payload) = match Self::serialize_event(event) {
+            (event_name, Ok(payload)) => (event_name, payload),
+            (event_name, Err(err)) => {
+                logging!(
+                    warn,
+                    Type::Frontend,
+                    "Failed to serialize frontend event {event_name}: {err}"
+                );
+                return;
+            }
         };
         let dispatch_handle = app_handle.clone();
         // Emitting from a runtime worker can deadlock on macOS when WebKit's protocol handler

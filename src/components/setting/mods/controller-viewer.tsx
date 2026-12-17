@@ -1,9 +1,10 @@
-import { ContentCopy } from '@mui/icons-material'
+import { ContentCopy, Visibility, VisibilityOff } from '@mui/icons-material'
 import {
   Alert,
   Box,
   CircularProgress,
   IconButton,
+  InputAdornment,
   List,
   ListItem,
   ListItemText,
@@ -46,29 +47,32 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { verge, patchVerge } = useVerge()
   const [controller, setController] = useState(clashInfo?.server || '')
   const [secret, setSecret] = useState(clashInfo?.secret || '')
+  const [showSecret, setShowSecret] = useState(false)
   const [enableController, setEnableController] = useState(
     verge?.enable_external_controller ?? false,
   )
 
-  // 对话框打开时初始化配置
+  // Initialize form state when dialog opens
   useImperativeHandle(ref, () => ({
     open: async () => {
       setOpen(true)
       setController(clashInfo?.server || '')
       setSecret(clashInfo?.secret || '')
+      setShowSecret(false)
       setEnableController(verge?.enable_external_controller ?? false)
     },
     close: () => setOpen(false),
   }))
 
-  // 保存配置
+  // Save configuration
   const onSave = useLockFn(async () => {
     try {
       setIsSaving(true)
 
       // Validate credentials before persisting enable_external_controller.
       if (enableController) {
-        if (!controller.trim()) {
+        const trimmedController = controller.trim()
+        if (!trimmedController) {
           showNotice.error(
             'settings.sections.externalController.messages.addressRequired',
           )
@@ -82,23 +86,23 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
           return
         }
 
-        const prevEnabled = verge?.enable_external_controller ?? false
-        await patchVerge({ enable_external_controller: true })
+        const prevServer = clashInfo?.server || ''
+        const prevSecret = clashInfo?.secret || ''
+        await patchInfo({ 'external-controller': trimmedController, secret })
         try {
-          await patchInfo({ 'external-controller': controller, secret })
-        } catch (infoErr) {
-          if (!prevEnabled) {
-            await patchVerge({ enable_external_controller: false }).catch(
-              () => {},
-            )
-          }
-          throw infoErr
+          await patchVerge({ enable_external_controller: true })
+        } catch (vergeErr) {
+          await patchInfo({
+            'external-controller': prevServer,
+            secret: prevSecret,
+          }).catch(() => {})
+          throw vergeErr
         }
       } else {
         const prevEnabled = verge?.enable_external_controller ?? false
         await patchVerge({ enable_external_controller: false })
         try {
-          // 如果禁用了外部控制器，则清空控制器地址
+          // Clear controller address when external controller is disabled
           await patchInfo({ 'external-controller': '' })
         } catch (infoErr) {
           if (prevEnabled) {
@@ -123,7 +127,7 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
     }
   })
 
-  // 复制到剪贴板
+  // Copy value to clipboard
   const handleCopyToClipboard = useLockFn(
     async (text: string, type: string) => {
       try {
@@ -235,6 +239,8 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <TextField
               size="small"
+              type={showSecret ? 'text' : 'password'}
+              autoComplete="new-password"
               sx={{
                 width: 175,
                 opacity: enableController ? 1 : 0.5,
@@ -246,6 +252,27 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
               )}
               onChange={(e) => setSecret(e.target.value)}
               disabled={isSaving || !enableController}
+              slotProps={{
+                input: {
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        edge="end"
+                        onClick={() => setShowSecret((prev) => !prev)}
+                        disabled={isSaving || !enableController}
+                        aria-label={showSecret ? 'Hide secret' : 'Show secret'}
+                      >
+                        {showSecret ? (
+                          <VisibilityOff fontSize="small" />
+                        ) : (
+                          <Visibility fontSize="small" />
+                        )}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                },
+              }}
             />
             <Tooltip
               title={t('settings.sections.externalController.tooltips.copy')}

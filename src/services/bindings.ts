@@ -551,12 +551,12 @@ export type IVerge_Deserialize = {
   default_latency_test?: string | null
   default_latency_timeout?: number | null
   enable_auto_delay_detection?: boolean | null
-  /**  自动检测当前节点延迟的间隔（分钟） */
+  /**  Interval (in minutes) for automatic current-node latency detection */
   auto_delay_detection_interval_minutes?: number | null
   enable_builtin_enhanced?: boolean | null
   proxy_layout_column?: number | null
   test_list?: IVergeTestItem_Deserialize[] | null
-  /**  0: 不清理; 1: 1天；2: 7天; 3: 30天; 4: 90天 */
+  /**  0: never; 1: 1 day; 2: 7 days; 3: 30 days; 4: 90 days */
   auto_log_clean?: number | null
   enable_auto_backup_schedule?: boolean | null
   /**  Automatic backup interval in hours */
@@ -573,10 +573,10 @@ export type IVerge_Deserialize = {
   tray_proxy_groups_display_mode?: string | null
   tray_inline_outbound_modes?: boolean | null
   enable_auto_light_weight_mode?: boolean | null
-  /**  自动进入轻量模式的延迟（分钟） */
+  /**  Delay (in minutes) before entering lightweight mode automatically */
   auto_light_weight_minutes?: number | null
   enable_hover_jump_navigator?: boolean | null
-  /**  代理页面自动滚动延迟（毫秒） */
+  /**  Auto-scroll delay (in milliseconds) on the proxies page */
   hover_jump_navigator_delay?: number | null
   enable_external_controller?: boolean | null
   /**  Whether to enable the built-in MCP server (default false) */
@@ -651,12 +651,12 @@ export type IVerge_Serialize = {
   default_latency_test: string | null
   default_latency_timeout: number | null
   enable_auto_delay_detection: boolean | null
-  /**  自动检测当前节点延迟的间隔（分钟） */
+  /**  Interval (in minutes) for automatic current-node latency detection */
   auto_delay_detection_interval_minutes: number | null
   enable_builtin_enhanced: boolean | null
   proxy_layout_column: number | null
   test_list: IVergeTestItem_Serialize[] | null
-  /**  0: 不清理; 1: 1天；2: 7天; 3: 30天; 4: 90天 */
+  /**  0: never; 1: 1 day; 2: 7 days; 3: 30 days; 4: 90 days */
   auto_log_clean: number | null
   enable_auto_backup_schedule: boolean | null
   /**  Automatic backup interval in hours */
@@ -673,10 +673,10 @@ export type IVerge_Serialize = {
   tray_proxy_groups_display_mode?: string
   tray_inline_outbound_modes: boolean | null
   enable_auto_light_weight_mode: boolean | null
-  /**  自动进入轻量模式的延迟（分钟） */
+  /**  Delay (in minutes) before entering lightweight mode automatically */
   auto_light_weight_minutes: number | null
   enable_hover_jump_navigator: boolean | null
-  /**  代理页面自动滚动延迟（毫秒） */
+  /**  Auto-scroll delay (in milliseconds) on the proxies page */
   hover_jump_navigator_delay: number | null
   enable_external_controller: boolean | null
   /**  Whether to enable the built-in MCP server (default false) */

@@ -299,25 +299,25 @@ export const NetworkSpeedTestCard = () => {
   const tiles = [
     {
       key: 'latency',
-      label: t('home.components.speedTest.metrics.latency', '延迟'),
+      label: t('home.components.speedTest.metrics.latency'),
       icon: <SignalCellularAltRounded />,
-      iconColor: '#1e88e5',
+      iconColor: 'info.main',
       value: `${testData.latency ?? '-'}`,
       unit: 'ms',
     },
     {
       key: 'packetLoss',
-      label: t('home.components.speedTest.metrics.packetLoss', '探针失败率'),
+      label: t('home.components.speedTest.metrics.packetLoss'),
       icon: <SignalCellularAltRounded />,
-      iconColor: '#ffa726',
+      iconColor: 'warning.light',
       value: `${testData.lossRate !== null ? testData.lossRate.toFixed(1) : '-'}`,
       unit: '%',
     },
     {
       key: 'download',
-      label: t('home.components.speedTest.metrics.download', '下载速度'),
+      label: t('home.components.speedTest.metrics.download'),
       icon: <CloudDownloadRounded />,
-      iconColor: '#4caf50',
+      iconColor: 'success.main',
       value: `${testData.downloadSpeed !== null ? testData.downloadSpeed.toFixed(1) : '-'}`,
       unit: 'MB/s',
       subValue:
@@ -327,9 +327,9 @@ export const NetworkSpeedTestCard = () => {
     },
     {
       key: 'upload',
-      label: t('home.components.speedTest.metrics.upload', '上传速度'),
+      label: t('home.components.speedTest.metrics.upload'),
       icon: <CloudUploadRounded />,
-      iconColor: '#ff9800',
+      iconColor: 'warning.main',
       value: `${testData.uploadSpeed !== null ? testData.uploadSpeed.toFixed(1) : '-'}`,
       unit: 'MB/s',
       subValue:
@@ -341,7 +341,7 @@ export const NetworkSpeedTestCard = () => {
 
   return (
     <EnhancedCard
-      title={t('home.components.speedTest.title', '网络测速')}
+      title={t('home.components.speedTest.title')}
       icon={<WifiRounded />}
       iconColor="primary"
       action={
@@ -363,8 +363,8 @@ export const NetworkSpeedTestCard = () => {
           }}
         >
           {isRunning
-            ? t('home.components.speedTest.actions.testing', '测速中')
-            : t('home.components.speedTest.actions.start', '开始测速')}
+            ? t('home.components.speedTest.actions.testing')
+            : t('home.components.speedTest.actions.start')}
         </Button>
       }
     >
@@ -390,7 +390,6 @@ export const NetworkSpeedTestCard = () => {
         ))}
       </Box>
 
-      {/* Footer: 测速节点所在地地区 & 测速时间 */}
       <Box
         sx={{
           display: 'flex',

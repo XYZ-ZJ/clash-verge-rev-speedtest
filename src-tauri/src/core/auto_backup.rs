@@ -46,7 +46,7 @@ impl AutoBackupTrigger {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct AutoBackupSettings {
     schedule_enabled: bool,
     interval_hours: u64,
@@ -104,16 +104,26 @@ impl AutoBackupManager {
 
     pub async fn init(&self) -> Result<()> {
         let settings = Self::load_settings().await;
-        let _ = self.settings_tx.send_replace(settings);
-        self.maybe_start_runner(settings);
+        self.apply_settings(settings);
         Ok(())
     }
 
     pub async fn refresh_settings(&self) -> Result<()> {
         let settings = Self::load_settings().await;
-        let _ = self.settings_tx.send_replace(settings);
-        self.maybe_start_runner(settings);
+        self.apply_settings(settings);
         Ok(())
+    }
+
+    fn apply_settings(&self, settings: AutoBackupSettings) {
+        self.settings_tx.send_if_modified(|current| {
+            if *current == settings {
+                false
+            } else {
+                *current = settings;
+                true
+            }
+        });
+        self.maybe_start_runner(settings);
     }
 
     pub fn trigger_backup(trigger: AutoBackupTrigger) {
@@ -147,22 +157,25 @@ impl AutoBackupManager {
     }
 
     async fn run_scheduler(rx: &mut watch::Receiver<AutoBackupSettings>) {
-        let mut current = *rx.borrow();
+        let mut current = *rx.borrow_and_update();
+        let mut cycle_started: Option<tokio::time::Instant> = None;
         loop {
             if !current.schedule_enabled {
+                cycle_started = None;
                 if rx.changed().await.is_err() {
                     break;
                 }
-                current = *rx.borrow();
+                current = *rx.borrow_and_update();
                 continue;
             }
 
-            let duration = Duration::from_secs(current.interval_hours.saturating_mul(3600));
-            let sleeper = tokio::time::sleep(duration);
+            let deadline = next_cycle_deadline(&mut cycle_started, current.interval_hours, tokio::time::Instant::now());
+            let sleeper = tokio::time::sleep_until(deadline);
             tokio::pin!(sleeper);
 
             tokio::select! {
                 _ = &mut sleeper => {
+                    cycle_started = None;
                     if let Err(err) = Self::global()
                         .execute_trigger(AutoBackupTrigger::Scheduled)
                         .await
@@ -173,12 +186,13 @@ impl AutoBackupManager {
                             "Scheduled auto backup failed: {err:#?}"
                         );
                     }
+                    current = *rx.borrow_and_update();
                 }
                 changed = rx.changed() => {
                     if changed.is_err() {
                         break;
                     }
-                    current = *rx.borrow();
+                    current = *rx.borrow_and_update();
                 }
             }
         }
@@ -227,6 +241,15 @@ impl AutoBackupManager {
         let verge = Config::verge().await;
         AutoBackupSettings::from_verge(&verge.latest_arc())
     }
+}
+
+fn next_cycle_deadline(
+    cycle_started: &mut Option<tokio::time::Instant>,
+    interval_hours: u64,
+    now: tokio::time::Instant,
+) -> tokio::time::Instant {
+    let start = *cycle_started.get_or_insert(now);
+    start + Duration::from_secs(interval_hours.saturating_mul(3600))
 }
 
 fn append_auto_suffix(file_name: &str, slug: &str) -> String {
@@ -301,4 +324,67 @@ async fn cleanup_auto_backups() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_manager() -> AutoBackupManager {
+        let (settings_tx, settings_rx) = watch::channel(AutoBackupSettings::default());
+        AutoBackupManager {
+            settings_tx,
+            settings_rx,
+            runner_started: AtomicBool::new(false),
+            exec_lock: Mutex::new(()),
+            last_backup: AtomicI64::new(0),
+        }
+    }
+
+    #[tokio::test]
+    async fn identical_settings_update_does_not_notify_watcher() {
+        let manager = test_manager();
+        // Prevent `maybe_start_runner` from spawning the global scheduler.
+        manager.runner_started.store(true, Ordering::SeqCst);
+
+        let mut rx = manager.settings_tx.subscribe();
+        let initial = AutoBackupSettings {
+            schedule_enabled: true,
+            interval_hours: 12,
+            change_enabled: true,
+        };
+        manager.apply_settings(initial);
+        assert!(matches!(rx.has_changed(), Ok(true)));
+        assert_eq!(*rx.borrow_and_update(), initial);
+
+        manager.apply_settings(initial);
+        assert!(matches!(rx.has_changed(), Ok(false)));
+
+        let updated = AutoBackupSettings {
+            change_enabled: false,
+            ..initial
+        };
+        manager.apply_settings(updated);
+        assert!(matches!(rx.has_changed(), Ok(true)));
+        assert_eq!(*rx.borrow_and_update(), updated);
+    }
+
+    #[test]
+    fn next_cycle_deadline_preserves_elapsed_wait_until_cycle_resets() {
+        let t0 = tokio::time::Instant::now();
+        let mut cycle_started = None;
+
+        let d1 = next_cycle_deadline(&mut cycle_started, 24, t0);
+        assert_eq!(d1, t0 + Duration::from_secs(24 * 3600));
+
+        // Unrelated settings change 6h later preserves `t0` as the cycle origin.
+        let t1 = t0 + Duration::from_secs(6 * 3600);
+        let d2 = next_cycle_deadline(&mut cycle_started, 12, t1);
+        assert_eq!(d2, t0 + Duration::from_secs(12 * 3600));
+
+        // After a scheduled backup fires, clearing `cycle_started` begins a fresh interval.
+        cycle_started = None;
+        let d3 = next_cycle_deadline(&mut cycle_started, 12, t1);
+        assert_eq!(d3, t1 + Duration::from_secs(12 * 3600));
+    }
 }

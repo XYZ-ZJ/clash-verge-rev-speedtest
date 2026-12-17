@@ -83,7 +83,6 @@ impl NetworkManager {
             builder = builder.tls_backend_preconfigured(Self::build_static_webpki_tls_config()?);
         }
 
-        // 设置代理
         if let Some(proxy_str) = proxy_url {
             let proxy = Proxy::all(proxy_str)?;
             builder = builder.proxy(proxy);
@@ -100,7 +99,6 @@ impl NetworkManager {
                 .danger_accept_invalid_hostnames(true);
         }
 
-        // 超时设置
         if let Some(secs) = timeout_secs {
             builder = builder
                 .timeout(Duration::from_secs(secs))
@@ -206,7 +204,6 @@ impl NetworkManager {
         parsed.set_username("").ok();
         parsed.set_password(None).ok();
 
-        // 创建请求
         let client = self
             .create_request_with_tls_mode(
                 proxy_type,
@@ -296,7 +293,6 @@ impl NetworkManager {
 
         let mut headers = HeaderMap::new();
 
-        // 设置 User-Agent
         if let Some(ua) = user_agent {
             headers.insert(USER_AGENT, HeaderValue::from_str(ua.as_str())?);
         } else {
@@ -363,7 +359,11 @@ impl NetworkManager {
             .await
             .map_err(|e| Self::context_reqwest_error(e, "Failed to read response body"))?
         {
-            if body.len() + chunk.len() > max_bytes {
+            if body
+                .len()
+                .checked_add(chunk.len())
+                .is_none_or(|total| total > max_bytes)
+            {
                 anyhow::bail!("response exceeded the {max_bytes} byte limit");
             }
             body.extend_from_slice(&chunk);

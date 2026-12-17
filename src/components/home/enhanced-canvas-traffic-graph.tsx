@@ -22,7 +22,7 @@ import {
   isSameTrafficData,
 } from '@/utils/traffic-sampler'
 
-export interface EnhancedCanvasTrafficGraphRef {
+interface EnhancedCanvasTrafficGraphRef {
   toggleStyle: () => void
 }
 
@@ -988,7 +988,6 @@ export const EnhancedCanvasTrafficGraph = memo(
             height: '100%',
             display: 'block',
           }}
-          onClick={toggleStyle}
         />
 
         {tooltipData.visible && (

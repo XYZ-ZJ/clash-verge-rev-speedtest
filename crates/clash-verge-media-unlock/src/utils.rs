@@ -5,21 +5,27 @@ use reqwest::{Client, StatusCode};
 /// are truncated instead of buffered in full.
 pub const MAX_UNLOCK_BODY_BYTES: usize = 256 * 1024;
 
+fn push_chunk_limited(body: &mut Vec<u8>, chunk: &[u8], max_bytes: usize) {
+    let remaining = max_bytes.saturating_sub(body.len());
+    body.extend_from_slice(&chunk[..remaining.min(chunk.len())]);
+}
+
+fn decode_utf8_limited(body: &[u8]) -> String {
+    String::from_utf8_lossy(body).into_owned()
+}
+
 /// Streams a response body up to `max_bytes`, stopping cleanly once the
 /// limit is reached instead of buffering the whole payload.
 pub async fn read_text_limited(mut response: reqwest::Response, max_bytes: usize) -> Option<String> {
     let mut body = Vec::new();
     while body.len() < max_bytes {
         match response.chunk().await {
-            Ok(Some(chunk)) => {
-                let remaining = max_bytes - body.len();
-                body.extend_from_slice(&chunk[..remaining.min(chunk.len())]);
-            }
+            Ok(Some(chunk)) => push_chunk_limited(&mut body, &chunk, max_bytes),
             Ok(None) => break,
             Err(_) => return None,
         }
     }
-    String::from_utf8(body).ok()
+    Some(decode_utf8_limited(&body))
 }
 
 pub fn get_local_date_string() -> String {
@@ -103,5 +109,24 @@ pub(crate) fn classify_restricted_status(status: StatusCode) -> Option<&'static 
         Some("Failed")
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_UNLOCK_BODY_BYTES, decode_utf8_limited, push_chunk_limited};
+
+    #[test]
+    fn limited_text_handles_split_multibyte_utf8_at_max_bytes() {
+        let mut payload = vec![b'a'; MAX_UNLOCK_BODY_BYTES - 1];
+        payload.extend_from_slice("中".as_bytes());
+
+        let mut body = Vec::new();
+        push_chunk_limited(&mut body, &payload, MAX_UNLOCK_BODY_BYTES);
+        assert_eq!(body.len(), MAX_UNLOCK_BODY_BYTES);
+
+        let decoded = decode_utf8_limited(&body);
+        assert!(decoded.starts_with(&"a".repeat(MAX_UNLOCK_BODY_BYTES - 1)));
+        assert_eq!(decoded.chars().last(), Some(char::REPLACEMENT_CHARACTER));
     }
 }

@@ -91,7 +91,7 @@ class DelayManager {
               listener(update)
             } catch (error) {
               console.error(
-                `[DelayManager] 通知节点延迟监听器失败: ${key}`,
+                `[DelayManager] Failed to notify item delay listener: ${key}`,
                 error,
               )
             }
@@ -119,7 +119,7 @@ class DelayManager {
             listener()
           } catch (error) {
             console.error(
-              `[DelayManager] 通知分组延迟监听器失败: ${group}`,
+              `[DelayManager] Failed to notify group delay listener: ${group}`,
               error,
             )
           }
@@ -164,18 +164,20 @@ class DelayManager {
 
   setUrl(group: string, url: string) {
     if (!isValidUrl(url)) {
-      debugLog(`[DelayManager] 拒绝无效测试URL，组: ${group}, URL: ${url}`)
+      debugLog(
+        `[DelayManager] Rejected invalid test URL, group: ${group}, URL: ${url}`,
+      )
       this.urlMap.delete(group)
       return
     }
-    debugLog(`[DelayManager] 设置测试URL，组: ${group}, URL: ${url}`)
+    debugLog(`[DelayManager] Set test URL, group: ${group}, URL: ${url}`)
     this.urlMap.set(group, url)
   }
 
   getUrl(group: string) {
     const url = this.urlMap.get(group)
     debugLog(
-      `[DelayManager] 获取测试URL，组: ${group}, URL: ${url || '未设置'}`,
+      `[DelayManager] Get test URL, group: ${group}, URL: ${url || 'unset'}`,
     )
     return url || 'http://cp.cloudflare.com/generate_204'
   }
@@ -240,7 +242,7 @@ class DelayManager {
   ): DelayUpdate {
     const key = hashKey(name, group)
     debugLog(
-      `[DelayManager] 设置延迟，代理: ${name}, 组: ${group}, 延迟: ${delay}`,
+      `[DelayManager] Set delay, proxy: ${name}, group: ${group}, delay: ${delay}`,
     )
     const update: DelayUpdate = {
       delay,
@@ -343,14 +345,14 @@ class DelayManager {
         ? member.node.source.proxyName
         : name
     debugLog(
-      `[DelayManager] 开始测试延迟，代理: ${name}, 组: ${group}, 超时: ${timeout}ms`,
+      `[DelayManager] Starting delay check, proxy: ${name}, group: ${group}, timeout: ${timeout}ms`,
     )
 
     const startTime = Date.now()
 
     try {
       const url = this.getUrl(group)
-      debugLog(`[DelayManager] 调用API测试延迟，代理: ${name}, URL: ${url}`)
+      debugLog(`[DelayManager] Invoking delay API, proxy: ${name}, URL: ${url}`)
 
       // The invoke keeps running when the client-side timeout wins the race;
       // attach a no-op catch so its later rejection (IPC error, dead node)
@@ -363,27 +365,40 @@ class DelayManager {
       )
       invokePromise.catch(() => {})
 
+      type RaceResult =
+        | { timedOut: true }
+        | { timedOut: false; result: ProxyDelay }
+
       let timeoutHandle: ReturnType<typeof setTimeout> | undefined
-      const timeoutPromise = new Promise<ProxyDelay>((resolve) => {
-        timeoutHandle = setTimeout(() => resolve({ delay: 0 }), timeout)
+      const timeoutPromise = new Promise<RaceResult>((resolve) => {
+        timeoutHandle = setTimeout(() => resolve({ timedOut: true }), timeout)
       })
 
       try {
-        const result = await Promise.race([invokePromise, timeoutPromise])
+        const outcome = await Promise.race([
+          invokePromise.then(
+            (result): RaceResult => ({ timedOut: false, result }),
+          ),
+          timeoutPromise,
+        ])
 
         // Report the real RTT immediately; no artificial pacing floor so
         // fast local/LAN/proxy nodes surface their true latency at once.
-        const elapsedTime = Date.now() - startTime
-        const delay = result.delay
-        const elapsed = elapsedTime
-        debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
+        const elapsed = Date.now() - startTime
+        // `0` is the shared timeout sentinel expected by `classifyDelay` in `@/utils/delay`.
+        const delay = outcome.timedOut ? 0 : outcome.result.delay
+        debugLog(
+          outcome.timedOut
+            ? `[DelayManager] Delay check timed out after ${timeout}ms, proxy: ${name}`
+            : `[DelayManager] Delay check completed, proxy: ${name}, result: ${delay}ms`,
+        )
 
         return this.setDelay(name, group, delay, { elapsed })
       } finally {
         if (timeoutHandle !== undefined) clearTimeout(timeoutHandle)
       }
     } catch (error) {
-      console.error(`[DelayManager] 延迟测试出错，代理: ${name}`, error)
+      console.error(`[DelayManager] Delay check error, proxy: ${name}`, error)
       const delay = 1e6 // error
       const elapsed = Date.now() - startTime
 
@@ -398,7 +413,7 @@ class DelayManager {
     concurrency = DEFAULT_DELAY_CONCURRENCY,
   ) {
     debugLog(
-      `[DelayManager] 批量测试延迟开始，组: ${group}, 数量: ${proxies.length}, 并发数: ${concurrency}`,
+      `[DelayManager] Batch delay check started, group: ${group}, count: ${proxies.length}, concurrency: ${concurrency}`,
     )
     const names = proxies.map((member) => member.ref.name)
     this.activeBatches.set(group, (this.activeBatches.get(group) ?? 0) + 1)
@@ -419,7 +434,7 @@ class DelayManager {
         await this.measureDelay(currMember, group, timeout)
       } catch (error) {
         console.error(
-          `[DelayManager] 批量测试单个代理出错，代理: ${currName}`,
+          `[DelayManager] Batch delay check failed for proxy: ${currName}`,
           error,
         )
         this.setDelay(currName, group, 1e6)
@@ -433,7 +448,7 @@ class DelayManager {
       names.length,
       MAX_DELAY_CONCURRENCY,
     )
-    debugLog(`[DelayManager] 实际并发数: ${actualConcurrency}`)
+    debugLog(`[DelayManager] Effective concurrency: ${actualConcurrency}`)
 
     // Stagger only worker slot startup (once per worker) so a batch does not
     // hit the core all at once, without adding per-item sleep overhead.
@@ -468,7 +483,7 @@ class DelayManager {
     }
     const totalTime = Date.now() - startTime
     debugLog(
-      `[DelayManager] 批量测试延迟完成，组: ${group}, 总耗时: ${totalTime}ms`,
+      `[DelayManager] Batch delay check completed, group: ${group}, elapsed: ${totalTime}ms`,
     )
   }
 

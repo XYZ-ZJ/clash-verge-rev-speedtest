@@ -1,6 +1,7 @@
 import {
   decodeAndTrim,
   parseBoolOrPresence,
+  parseCommaList,
   parseInteger,
   parsePortOrDefault,
   parseQueryStringNormalized,
@@ -38,7 +39,7 @@ export function URI_Hysteria(line: string): IProxyHysteriaConfig {
   for (const [key, value] of Object.entries(params)) {
     switch (key) {
       case 'alpn':
-        proxy.alpn = value ? value.split(',') : undefined
+        proxy.alpn = parseCommaList(value)
         break
       case 'insecure':
         proxy['skip-cert-verify'] = parseBoolOrPresence(value)

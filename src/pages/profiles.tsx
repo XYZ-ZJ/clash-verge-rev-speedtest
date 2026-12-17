@@ -72,8 +72,28 @@ import {
 import { debugLog } from '@/utils/debug'
 import { isValidUrl } from '@/utils/network'
 
-// 与 src-tauri/src/main.rs 的 worker_limit 上限(8)保持一致，避免前后端更新风暴不对齐
+// Must match `worker_limit` (8) in `src-tauri/src/main.rs` to avoid update storms.
 const PROFILE_UPDATE_WORKER_LIMIT = 8
+
+const notifyEnhanceOutcome = (outcome: ValidationOutcome): boolean => {
+  if (outcome.status === 'valid') return true
+  if (outcome.status === 'busy') {
+    showNotice.info('shared.feedback.notifications.common.busy', 2000)
+  } else if (outcome.status === 'invalid') {
+    showNotice.error(
+      'profiles.page.feedback.errors.enhanceFailed',
+      outcome.message,
+      4000,
+    )
+  } else if (outcome.status === 'skipped') {
+    showNotice.info(
+      'shared.feedback.notifications.common.busy',
+      outcome.reason,
+      2000,
+    )
+  }
+  return false
+}
 const profilePointerSensor = PointerSensor.configure({
   activationConstraints: () => undefined,
 })
@@ -184,10 +204,15 @@ const ProfilePage = () => {
       }
       if (importedAny) {
         try {
-          await mutate(() => enhanceProfiles(), {
+          const enhanceResult = await mutate(() => enhanceProfiles(), {
             id: 'enhance-profiles',
             errorNotice: false,
           })
+          if (!enhanceResult.ok) {
+            showNotice.info('shared.feedback.notifications.common.busy', 2000)
+          } else {
+            notifyEnhanceOutcome(enhanceResult.value)
+          }
         } catch (err) {
           showNotice.error('profiles.page.feedback.errors.enhanceFailed', err)
         }
@@ -200,7 +225,7 @@ const ProfilePage = () => {
   }, [])
 
   const onEmergencyRefresh = useLockFn(async () => {
-    debugLog('[紧急刷新] 开始强制刷新所有数据')
+    debugLog('[EmergencyRefresh] Starting forced refresh')
 
     try {
       await Promise.all([revalidateQuery(['getRuntimeLogs']), mutateProfiles()])
@@ -213,7 +238,7 @@ const ProfilePage = () => {
         2000,
       )
     } catch (error) {
-      console.error('[紧急刷新] 失败:', error)
+      console.error('[EmergencyRefresh] Failed:', error)
       showNotice.error(
         'profiles.page.feedback.notices.emergencyRefreshFailed',
         { message: errorDetail(error) },
@@ -267,7 +292,7 @@ const ProfilePage = () => {
       })
       await handleImportSuccess('shared.feedback.notifications.importSuccess')
     } catch (initialErr) {
-      console.warn('[订阅导入] 首次导入失败:', initialErr)
+      console.warn('[ProfileImport] Initial import failed:', initialErr)
 
       const initialDetail = errorDetail(initialErr)
       if (initialDetail.toLowerCase().includes('legacy tls')) {
@@ -310,7 +335,7 @@ const ProfilePage = () => {
 
     while (retryCount < maxRetries) {
       try {
-        debugLog(`[导入刷新] 第${retryCount + 1}次尝试刷新配置数据`)
+        debugLog(`[ImportRefresh] Refresh attempt ${retryCount + 1}`)
 
         const fresh = await fetchProfilesIntoCache()
 
@@ -323,7 +348,10 @@ const ProfilePage = () => {
         }
         return
       } catch (error) {
-        console.error(`[导入刷新] 第${retryCount + 1}次刷新失败:`, error)
+        console.error(
+          `[ImportRefresh] Refresh attempt ${retryCount + 1} failed:`,
+          error,
+        )
         retryCount++
         await new Promise((resolve) =>
           setTimeout(resolve, baseDelay * retryCount),
@@ -331,7 +359,7 @@ const ProfilePage = () => {
       }
     }
 
-    console.warn(`[导入刷新] 常规刷新失败，尝试清除缓存重新获取`)
+    console.warn('[ImportRefresh] Normal refresh failed; retrying fetch')
     try {
       const fresh = await fetchProfilesIntoCache()
       if (fresh?.current !== prevCurrent) {
@@ -342,7 +370,7 @@ const ProfilePage = () => {
         3000,
       )
     } catch (finalError) {
-      console.error(`[导入刷新] 最终刷新尝试失败:`, finalError)
+      console.error('[ImportRefresh] Final refresh attempt failed:', finalError)
       showNotice.error(
         'profiles.page.feedback.notifications.importNeedsRefresh',
         5000,
@@ -393,7 +421,7 @@ const ProfilePage = () => {
     const activeSwitch = getProfileSwitch()
     if (activeSwitch) {
       debugLog(
-        `[Profile] 有profile正在切换中(${activeSwitch.profile})，跳过enhance操作`,
+        `[Profile] Profile switch in progress (${activeSwitch.profile}); skipping enhance`,
       )
       return
     }
@@ -406,7 +434,11 @@ const ProfilePage = () => {
         id: 'enhance-profiles',
         errorNotice: false,
       })
-      if (!(result.ok && result.value.status === 'valid')) return
+      if (!result.ok) {
+        showNotice.info('shared.feedback.notifications.common.busy', 2000)
+        return
+      }
+      if (!notifyEnhanceOutcome(result.value)) return
       mutateLogs()
       if (notifySuccess) {
         showNotice.success(
@@ -464,7 +496,7 @@ const ProfilePage = () => {
           })
           throttleMutate()
         } catch (err: unknown) {
-          console.error(`更新订阅 ${uid} 失败:`, err)
+          console.error(`Failed to update profile ${uid}:`, err)
         }
       }
 
@@ -677,7 +709,6 @@ const ProfilePage = () => {
                 <LocalFireDepartmentRounded />
               </IconButton>
 
-              {/* 故障检测和紧急恢复按钮 */}
               {(error || isStale) && (
                 <IconButton
                   size="small"

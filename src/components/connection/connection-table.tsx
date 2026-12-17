@@ -81,6 +81,42 @@ interface SortingState {
   desc: boolean
 }
 
+const VALID_COLUMN_FIELDS: ReadonlySet<ColumnField> = new Set<ColumnField>([
+  'host',
+  'download',
+  'upload',
+  'dlSpeed',
+  'ulSpeed',
+  'chains',
+  'rule',
+  'process',
+  'time',
+  'source',
+  'remoteDestination',
+  'type',
+])
+
+const parseSortingState = (raw: string | null): SortingState | null => {
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'id' in parsed &&
+      'desc' in parsed &&
+      typeof parsed.id === 'string' &&
+      VALID_COLUMN_FIELDS.has(parsed.id as ColumnField) &&
+      typeof parsed.desc === 'boolean'
+    ) {
+      return { id: parsed.id as ColumnField, desc: parsed.desc }
+    }
+  } catch (err) {
+    console.warn('Failed to parse connection-table-sorting', err)
+  }
+  return null
+}
+
 interface TableRowSnapshot {
   row: IConnectionsItem
   host: string
@@ -522,9 +558,27 @@ export const ConnectionTable = (props: Props) => {
   }, [columnVisibilityModel, columnWidths, orderedColumns])
 
   const [sorting, setSorting] = useLocalStorage<SortingState | null>(
-    'sorting',
+    'connection-table-sorting',
     null,
+    {
+      serializer: JSON.stringify,
+      deserializer: parseSortingState,
+    },
   )
+
+  useEffect(() => {
+    try {
+      const legacyRaw = localStorage.getItem('sorting')
+      if (legacyRaw === null) return
+      localStorage.removeItem('sorting')
+      if (localStorage.getItem('connection-table-sorting') === null) {
+        const migrated = parseSortingState(legacyRaw)
+        if (migrated) setSorting(migrated)
+      }
+    } catch (err) {
+      console.warn('Failed to migrate legacy sorting key', err)
+    }
+  }, [setSorting])
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const activeResizeCleanupRef = useRef<(() => void) | null>(null)

@@ -13,7 +13,7 @@ import {
   alpha,
   useTheme,
 } from '@mui/material'
-import { useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import { ErrorBoundary, FallbackProps } from 'react-error-boundary'
 import { useTranslation } from 'react-i18next'
 
@@ -28,10 +28,7 @@ import {
 } from '@/services/traffic-tracker'
 import parseTraffic from '@/utils/parse-traffic'
 
-import {
-  EnhancedCanvasTrafficGraph,
-  type EnhancedCanvasTrafficGraphRef,
-} from './enhanced-canvas-traffic-graph'
+import { EnhancedCanvasTrafficGraph } from './enhanced-canvas-traffic-graph'
 
 interface TrafficSideStats {
   downSpeed: string
@@ -120,7 +117,6 @@ const TrafficCard = ({
         flexDirection: 'column',
       }}
     >
-      {/* 卡片头部 */}
       <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
         <Box
           sx={{
@@ -146,7 +142,6 @@ const TrafficCard = ({
         </Typography>
       </Box>
 
-      {/* 实时速率 */}
       <Box
         sx={{
           display: 'grid',
@@ -167,7 +162,6 @@ const TrafficCard = ({
         />
       </Box>
 
-      {/* 累计总量 */}
       <Box
         sx={{
           display: 'grid',
@@ -232,13 +226,10 @@ export const EnhancedTrafficStats = () => {
   const { t } = useTranslation()
   const theme = useTheme()
   const { verge } = useVerge()
-  const trafficRef = useRef<EnhancedCanvasTrafficGraphRef>(null)
   const pageVisible = useVisibility()
 
-  // 当前 Clash 模式（Rule, Global, Direct）
   const { data: currentMode } = useClashMode()
 
-  // 是否显示流量图表
   const trafficGraph = verge?.traffic_graph ?? true
 
   const {
@@ -249,10 +240,8 @@ export const EnhancedTrafficStats = () => {
     response: { data: connectionData },
   } = useConnectionData({ enabled: true })
 
-  // 响应式订阅全局累计流量数据，跨页面切换后台持续常驻累加，不丢包、无二次渲染
   const accumulatedTotals = useAccumulatedTraffic()
 
-  // 使用useMemo计算解析后的分类流量数据
   const trafficStats = useMemo(() => {
     let measuredProxyDown = 0
     let measuredProxyUp = 0
@@ -285,14 +274,12 @@ export const EnhancedTrafficStats = () => {
     let proxyUpSpeed: number
     let directUpSpeed: number
 
-    // 直连模式：全部归属直连流量
     if (currentMode && currentMode.toLowerCase() === 'direct') {
       proxyDownSpeed = 0
       directDownSpeed = globalDown
       proxyUpSpeed = 0
       directUpSpeed = globalUp
     } else {
-      // 实时下载速率：按实测速率比例分配，未测得明确代理流速时默认全部归直连
       const totalMeasuredDown = measuredProxyDown + measuredDirectDown
       if (totalMeasuredDown > 0 && globalDown > 0) {
         const ratio = measuredProxyDown / totalMeasuredDown
@@ -314,7 +301,6 @@ export const EnhancedTrafficStats = () => {
         }
       }
 
-      // 实时上传速率：按实测速率比例分配，未测得明确代理流速时默认全部归直连
       const totalMeasuredUp = measuredProxyUp + measuredDirectUp
       if (totalMeasuredUp > 0 && globalUp > 0) {
         const ratio = measuredProxyUp / totalMeasuredUp
@@ -337,7 +323,7 @@ export const EnhancedTrafficStats = () => {
       }
     }
 
-    // 累计总量：双轨真实累加，并以各自实测比例校准至内核权威总流量，绝不发生减法截断为0
+    // Calibrate accumulated totals to core totals by measured ratio without truncating below zero.
     const globalDownTotal = traffic?.downTotal || 0
     const globalUpTotal = traffic?.upTotal || 0
 
@@ -403,7 +389,6 @@ export const EnhancedTrafficStats = () => {
     }
   }, [connectionData, traffic, currentMode, accumulatedTotals])
 
-  // 渲染流量图表
   const trafficGraphComponent = useMemo(() => {
     if (!trafficGraph || !pageVisible) return null
 
@@ -412,15 +397,13 @@ export const EnhancedTrafficStats = () => {
         elevation={0}
         sx={{
           height: 130,
-          cursor: 'pointer',
           border: `1px solid ${alpha(theme.palette.divider, 0.2)}`,
           borderRadius: 2,
           overflow: 'hidden',
         }}
-        onClick={() => trafficRef.current?.toggleStyle()}
       >
         <div style={{ height: '100%', position: 'relative' }}>
-          <EnhancedCanvasTrafficGraph ref={trafficRef} />
+          <EnhancedCanvasTrafficGraph />
         </div>
       </Paper>
     )
@@ -436,25 +419,23 @@ export const EnhancedTrafficStats = () => {
       <Grid container spacing={1.5}>
         {trafficGraph && <Grid size={12}>{trafficGraphComponent}</Grid>}
 
-        {/* 代理流量卡片 */}
         <Grid size={{ xs: 12, sm: 6 }}>
           <TrafficCard
             paletteKey="info"
-            title={t('home.components.traffic.proxyTraffic', '代理流量')}
+            title={t('home.components.traffic.proxyTraffic')}
             stats={trafficStats.proxy}
-            downloadedLabel={t('home.components.traffic.downloaded', '下载量')}
-            uploadedLabel={t('home.components.traffic.uploaded', '上传量')}
+            downloadedLabel={t('home.components.traffic.downloaded')}
+            uploadedLabel={t('home.components.traffic.uploaded')}
           />
         </Grid>
 
-        {/* 直连流量卡片 */}
         <Grid size={{ xs: 12, sm: 6 }}>
           <TrafficCard
             paletteKey="success"
-            title={t('home.components.traffic.directTraffic', '直连流量')}
+            title={t('home.components.traffic.directTraffic')}
             stats={trafficStats.direct}
-            downloadedLabel={t('home.components.traffic.downloaded', '下载量')}
-            uploadedLabel={t('home.components.traffic.uploaded', '上传量')}
+            downloadedLabel={t('home.components.traffic.downloaded')}
+            uploadedLabel={t('home.components.traffic.uploaded')}
           />
         </Grid>
       </Grid>

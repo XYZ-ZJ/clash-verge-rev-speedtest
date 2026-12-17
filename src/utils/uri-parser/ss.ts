@@ -100,14 +100,23 @@ export function URI_SS(line: string): IProxyShadowsocksConfig {
   const port = parseRequiredPort(portRaw, 'Invalid ss uri: invalid port')
 
   const userInfo = userInfoStr.match(/(^.*?):(.*$)/)
+  const method = userInfo?.[1]?.trim()
+  const password = userInfo?.[2]
+  if (!userInfo || !method || password === undefined) {
+    throw new Error('Invalid ss uri: invalid userinfo')
+  }
+  const cipher = getCipher(method)
+  if (cipher !== 'none' && password === '') {
+    throw new Error('Invalid ss uri: invalid userinfo')
+  }
 
   const proxy: IProxyShadowsocksConfig = {
     name: nameFromHash ?? `SS ${server}:${port}`,
     type: 'ss',
     server,
     port,
-    cipher: getCipher(userInfo?.[1]),
-    password: userInfo?.[2],
+    cipher,
+    password,
   }
 
   function splitSip002PluginParts(pluginParam: string): string[] {

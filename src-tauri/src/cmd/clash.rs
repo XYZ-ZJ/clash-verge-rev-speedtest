@@ -57,26 +57,11 @@ pub async fn change_clash_core(clash_core: std::string::String) -> CmdResult<Opt
     let clash_core: String = clash_core.into();
     logging!(info, Type::Config, "changing core to {clash_core}");
 
-    match CoreManager::global().change_core(&clash_core).await {
-        Ok(prev_core) => {
-            logging_error!(Type::Core, profiles_save_file_safe().await);
-
-            match CoreManager::global().restart_core().await {
-                Ok(_) => {
-                    handle::Handle::notice(NoticeStatus::ConfigCoreChangeSuccess, clash_core.as_str());
-                    handle::Handle::refresh_clash();
-                    Ok(None)
-                }
-                Err(err) => {
-                    CoreManager::global().rollback_core(prev_core).await;
-                    let _ = CoreManager::global().restart_core().await;
-                    let failed = err.context("core changed but failed to restart");
-                    let error_msg: String = format!("{failed:#}").into();
-                    handle::Handle::notice(NoticeStatus::ConfigCoreChangeError, error_msg.as_str());
-                    logging!(error, Type::Core, "core changed but failed to restart: {error_msg}");
-                    Ok(Some(proxy_aware_coded_error(&failed, "CORE_CHANGE_FAILED")))
-                }
-            }
+    match CoreManager::global().switch_core(&clash_core).await {
+        Ok(()) => {
+            handle::Handle::notice(NoticeStatus::ConfigCoreChangeSuccess, clash_core.as_str());
+            handle::Handle::refresh_clash();
+            Ok(None)
         }
         Err(err) => {
             let error_msg: String = format!("{err:#}").into();
@@ -116,14 +101,10 @@ pub async fn upgrade_clash_core(force: bool) -> CmdResult<feat::CoreUpgradeRepor
 #[specta::specta]
 pub async fn test_delay(url: std::string::String) -> CmdResult<u32> {
     let url: String = url.into();
-    let result = match feat::test_delay(url).await {
-        Ok(delay) => delay,
-        Err(e) => {
-            logging!(error, Type::Cmd, "get clash delay failed: {e:#}");
-            10000u32
-        }
-    };
-    Ok(result)
+    feat::test_delay(url)
+        .await
+        .inspect_err(|error| logging!(error, Type::Cmd, "get clash delay failed: {error:#}"))
+        .map_err(|error| proxy_aware_coded_error(&error, "DELAY_TEST_FAILED"))
 }
 
 #[tauri::command]

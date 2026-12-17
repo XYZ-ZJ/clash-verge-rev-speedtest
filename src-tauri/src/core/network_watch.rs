@@ -9,6 +9,29 @@ use parking_lot::Mutex;
 use sysproxy::NetworkServiceMonitor;
 
 static MONITOR: Mutex<Option<NetworkServiceMonitor>> = Mutex::new(None);
+static REAPPLY_STATE: Mutex<ReapplyState> = Mutex::new(ReapplyState {
+    in_flight: false,
+    dirty: false,
+});
+
+struct ReapplyState {
+    in_flight: bool,
+    dirty: bool,
+}
+
+struct InFlightGuard {
+    active: bool,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let mut state = REAPPLY_STATE.lock();
+            state.in_flight = false;
+            state.dirty = false;
+        }
+    }
+}
 
 pub fn is_armed() -> bool {
     MONITOR.lock().is_some()
@@ -17,9 +40,7 @@ pub fn is_armed() -> bool {
 /// Subscribe to the primary IPv4 service on the main run loop. Armed on return, so a service
 /// appearing from here on is never missed.
 pub fn start() {
-    match NetworkServiceMonitor::start(|| {
-        AsyncHandler::spawn(reapply);
-    }) {
+    match NetworkServiceMonitor::start(schedule_reapply) {
         Ok(monitor) => {
             *MONITOR.lock() = Some(monitor);
             logging!(
@@ -33,6 +54,42 @@ pub fn start() {
             Type::Core,
             "could not watch the network; the proxy is not re-applied on changes: {error}"
         ),
+    }
+}
+
+fn schedule_reapply() {
+    {
+        let mut state = REAPPLY_STATE.lock();
+        if state.in_flight {
+            state.dirty = true;
+            return;
+        }
+        state.in_flight = true;
+        state.dirty = false;
+    }
+
+    AsyncHandler::spawn(run_reapply_loop);
+}
+
+async fn run_reapply_loop() {
+    let mut guard = InFlightGuard { active: true };
+    loop {
+        reapply().await;
+
+        let should_continue = {
+            let mut state = REAPPLY_STATE.lock();
+            if state.dirty {
+                state.dirty = false;
+                true
+            } else {
+                state.in_flight = false;
+                guard.active = false;
+                false
+            }
+        };
+        if !should_continue {
+            break;
+        }
     }
 }
 

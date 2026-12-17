@@ -38,6 +38,19 @@ export function URI_SSR(uri: string): IProxyshadowsocksRConfig {
     .substring(splitIdx + 1)
     .split('/?')[0]
     .split(':')
+  if (
+    params.length < 4 ||
+    !params[0]?.trim() ||
+    !params[1]?.trim() ||
+    !params[2]?.trim() ||
+    !params[3]?.trim()
+  ) {
+    throw new Error('Invalid ssr uri: invalid credentials')
+  }
+  const password = decodeBase64OrOriginal(params[3])
+  if (!password) {
+    throw new Error('Invalid ssr uri: empty password')
+  }
   let proxy: IProxyshadowsocksRConfig = {
     name: 'SSR',
     type: 'ssr',
@@ -46,7 +59,7 @@ export function URI_SSR(uri: string): IProxyshadowsocksRConfig {
     protocol: params[0],
     cipher: getCipher(params[1]),
     obfs: params[2],
-    password: decodeBase64OrOriginal(params[3]),
+    password,
   }
 
   // get other params

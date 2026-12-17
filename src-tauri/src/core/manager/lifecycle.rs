@@ -4,11 +4,13 @@ use crate::core::handle::Handle;
 use crate::core::manager::CLASH_LOGGER;
 use crate::core::proxy_control::{self, SysproxyFailure};
 use crate::core::service::{SERVICE_MANAGER, ServiceStatus};
+use crate::core::validate::ValidationOutcome;
 use anyhow::Result;
-use clash_verge_logging::{Type, logging};
+use clash_verge_logging::{Type, logging, logging_error};
 use scopeguard::defer;
 use smartstring::alias::String;
 use std::path::Path;
+use std::time::Duration;
 #[cfg(target_os = "windows")]
 use tauri_plugin_clash_verge_sysinfo::is_current_app_handle_admin;
 
@@ -472,9 +474,22 @@ impl CoreManager {
         }
 
         // Release locks while the OS elevation UI blocks so exit handlers stay responsive.
-        SERVICE_MANAGER
+        if let Err(error) = SERVICE_MANAGER
             .handle_service_status(ServiceStatus::UninstallRequired)
-            .await?;
+            .await
+        {
+            // Core was already stopped above; restore a core before surfacing the uninstall failure.
+            if !Handle::global().is_exiting()
+                && let Err(recovery_error) = self.start_core_during_config_update().await
+            {
+                logging!(
+                    warn,
+                    Type::Core,
+                    "failed to restore core after service uninstall error: {recovery_error:#}"
+                );
+            }
+            return Err(error);
+        }
 
         // Lock order is config then lifecycle, for the unclaimed draft write below.
         let _config_write = Config::lock_config_write().await;
@@ -811,48 +826,88 @@ impl CoreManager {
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(core = %clash_core))]
-    pub async fn change_core(&self, clash_core: &String) -> Result<Option<String>> {
-        if !IVerge::VALID_CLASH_CORES.contains(&clash_core.as_str()) {
+    pub async fn switch_core(&self, clash_core: &str) -> Result<()> {
+        if !IVerge::VALID_CLASH_CORES.contains(&clash_core) {
             anyhow::bail!("invalid clash core: {clash_core}");
         }
-
-        let _config_write = Config::lock_config_write().await;
-        let prev_core = {
-            let verge = Config::verge().await;
-            let prev = verge.latest_arc().clash_core.clone();
-            verge.edit_draft(|d| {
-                d.clash_core = Some(clash_core.to_owned());
-            });
-            verge.apply();
-
-            let verge_data = verge.latest_arc();
-            if let Err(err) = verge_data.save_file().await {
-                verge.edit_draft(|d| {
-                    d.clash_core = prev;
-                });
-                verge.apply();
-                return Err(err);
-            }
-            prev
-        };
-
-        if let Err(err) = self.update_config_checked().await {
-            self.restore_clash_core_locked(prev_core).await;
-            return Err(err);
+        if Handle::global().is_exiting() {
+            anyhow::bail!("application is exiting");
         }
 
-        Ok(prev_core)
+        const CORE_SWITCH_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
+        let _update = self.acquire_config_update(CORE_SWITCH_WAIT_TIMEOUT).await?;
+
+        let prev_core = {
+            let _config_write = Config::lock_config_write().await;
+            let prev_core = self.persist_clash_core_locked(clash_core).await?;
+
+            if let Err(err) = self.update_config_in_switch(CORE_SWITCH_WAIT_TIMEOUT).await {
+                self.restore_clash_core_locked(prev_core).await;
+                return Err(err);
+            }
+            prev_core
+        };
+
+        logging_error!(Type::Core, crate::config::profiles::profiles_save_file_safe().await);
+
+        match self.restart_core_during_config_update().await {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                {
+                    let _config_write = Config::lock_config_write().await;
+                    self.restore_clash_core_locked(prev_core).await;
+                    if let Err(reapply_err) = self.update_config_in_switch(CORE_SWITCH_WAIT_TIMEOUT).await {
+                        logging!(
+                            warn,
+                            Type::Core,
+                            "failed to re-apply config after clash_core rollback: {reapply_err:#}"
+                        );
+                    }
+                }
+                let _ = self.restart_core_during_config_update().await;
+                Err(err.context("core changed but failed to restart"))
+            }
+        }
     }
 
-    pub async fn rollback_core(&self, prev_core: Option<String>) {
-        let _config_write = Config::lock_config_write().await;
-        self.restore_clash_core_locked(prev_core).await;
-        if let Err(err) = self.update_config_checked().await {
-            logging!(
-                warn,
-                Type::Core,
-                "failed to re-apply config after clash_core rollback: {err:#}"
-            );
+    async fn persist_clash_core_locked(&self, clash_core: &str) -> Result<Option<String>> {
+        let verge = Config::verge().await;
+        let prev = verge.latest_arc().clash_core.clone();
+        verge.edit_draft(|d| {
+            d.clash_core = Some(clash_core.into());
+        });
+        verge.apply();
+
+        let verge_data = verge.latest_arc();
+        if let Err(err) = verge_data.save_file().await {
+            verge.edit_draft(|d| {
+                d.clash_core = prev;
+            });
+            verge.apply();
+            return Err(err);
+        }
+        Ok(prev)
+    }
+
+    async fn update_config_in_switch(&self, wait_timeout: Duration) -> Result<()> {
+        let deadline = tokio::time::Instant::now() + wait_timeout;
+        loop {
+            let outcome = self.perform_config_update(None).await?;
+            match outcome {
+                ValidationOutcome::Valid => return Ok(()),
+                ValidationOutcome::Busy => {
+                    if Handle::global().is_exiting() {
+                        anyhow::bail!("Configuration validation skipped: application is exiting");
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        anyhow::bail!("{outcome}");
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                ValidationOutcome::Invalid { .. } | ValidationOutcome::Skipped { .. } => {
+                    anyhow::bail!("{outcome}");
+                }
+            }
         }
     }
 

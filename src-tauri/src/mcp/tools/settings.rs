@@ -184,25 +184,12 @@ pub async fn core_control(args: Value) -> Result<Value, String> {
                 .get("core")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| "missing core".to_owned())?;
-            let core_str: smartstring::alias::String = core.into();
-            let prev_core = CoreManager::global()
-                .change_core(&core_str)
+            CoreManager::global()
+                .switch_core(core)
                 .await
                 .map_err(|e| format!("{e:#}"))?;
-            let _ = profiles_save_file_safe().await;
-            match CoreManager::global().restart_core().await {
-                Ok(_) => {
-                    handle::Handle::refresh_clash();
-                    Ok(json!({ "changedTo": core }))
-                }
-                Err(err) => {
-                    CoreManager::global().rollback_core(prev_core).await;
-                    let _ = CoreManager::global().restart_core().await;
-                    Err(format!(
-                        "Core changed to '{core}' but failed to restart (rolled back): {err:#}"
-                    ))
-                }
-            }
+            handle::Handle::refresh_clash();
+            Ok(json!({ "changedTo": core }))
         }
         "upgrade" => {
             let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);

@@ -285,6 +285,8 @@ export const RulesEditorViewer = (props: Props) => {
   const [appendSeq, setAppendSeq] = useState<string[]>([])
   const [deleteSeq, setDeleteSeq] = useState<string[]>([])
   const hasLoadedSeqConfigRef = useRef(false)
+  const contentRequestIdRef = useRef(0)
+  const profileRequestIdRef = useRef(0)
 
   const filteredPrependSeq = useMemo(
     () => prependSeq.filter((rule) => match(rule)),
@@ -388,8 +390,10 @@ export const RulesEditorViewer = (props: Props) => {
   }
 
   const fetchContent = useCallback(async () => {
+    const requestId = ++contentRequestIdRef.current
     hasLoadedSeqConfigRef.current = false
     const data = await readProfileFile(property)
+    if (requestId !== contentRequestIdRef.current) return
     const obj = parseYamlSafe(data) as ISeqProfileConfig | null | undefined
 
     setPrevData(data)
@@ -445,7 +449,7 @@ export const RulesEditorViewer = (props: Props) => {
     }
   }, [prependSeq, appendSeq, deleteSeq])
 
-  // 优化：异步处理大数据yaml.dump，避免UI卡死
+  // Serialize asynchronously to keep large YAML dumps from blocking the UI.
   useEffect(() => {
     if (
       !hasLoadedSeqConfigRef.current ||
@@ -478,10 +482,12 @@ export const RulesEditorViewer = (props: Props) => {
   }, [prependSeq, appendSeq, deleteSeq, serializeVisualConfig])
 
   const fetchProfile = useCallback(async () => {
-    const data = await readProfileFile(profileUid) // 原配置文件
-    const groupsData = await readProfileFile(groupsUid) // groups配置文件
-    const mergeData = await readProfileFile(mergeUid) // merge配置文件
-    const globalMergeData = await readProfileFile('Merge') // global merge配置文件
+    const requestId = ++profileRequestIdRef.current
+    const data = await readProfileFile(profileUid)
+    const groupsData = await readProfileFile(groupsUid)
+    const mergeData = await readProfileFile(mergeUid)
+    const globalMergeData = await readProfileFile('Merge')
+    if (requestId !== profileRequestIdRef.current) return
 
     const rulesObj = parseYamlSafe(data) as { rules: [] } | null
 
@@ -552,8 +558,12 @@ export const RulesEditorViewer = (props: Props) => {
 
   useEffect(() => {
     if (!open) return
-    fetchContent()
-    fetchProfile()
+    void fetchContent().catch(showNotice.error)
+    void fetchProfile().catch(showNotice.error)
+    return () => {
+      contentRequestIdRef.current += 1
+      profileRequestIdRef.current += 1
+    }
   }, [fetchContent, fetchProfile, open])
 
   useEffect(() => {
@@ -820,22 +830,22 @@ export const RulesEditorViewer = (props: Props) => {
               editorRef.current = editorInstance
             }}
             options={{
-              tabSize: 2, // 根据语言类型设置缩进大小
+              tabSize: 2,
               minimap: {
-                enabled: document.documentElement.clientWidth >= 1500, // 超过一定宽度显示minimap滚动条
+                enabled: document.documentElement.clientWidth >= 1500,
               },
-              mouseWheelZoom: true, // 按住Ctrl滚轮调节缩放比例
+              mouseWheelZoom: true,
               quickSuggestions: {
-                strings: true, // 字符串类型的建议
-                comments: true, // 注释类型的建议
-                other: true, // 其他类型的建议
+                strings: true,
+                comments: true,
+                other: true,
               },
               padding: {
-                top: 33, // 顶部padding防止遮挡snippets
+                top: 33,
               },
               fontFamily: MONACO_FONT_FAMILY,
-              fontLigatures: false, // 连字符
-              smoothScrolling: true, // 平滑滚动
+              fontLigatures: false,
+              smoothScrolling: true,
             }}
             onChange={(value) => setCurrData(value ?? '')}
           />

@@ -8,9 +8,9 @@ use super::{UnlockItem, types::UnlockState};
 
 pub(crate) const NETFLIX_NAME: &str = "Netflix";
 
-// lib.rs wraps every checker in a shared budget (`CHECK_BUDGET`); a
-// per-request timeout above that ceiling is dead configuration.
-const TIMEOUT: Duration = Duration::from_secs(7);
+// lib.rs wraps every checker in a shared budget (`CHECK_BUDGET` = 8s);
+// parallel title probes + check_region must comfortably finish inside it.
+const TIMEOUT: Duration = Duration::from_secs(3);
 
 const TITLE_IDS: [&str; 2] = ["81280792", "70143836"];
 
@@ -36,28 +36,28 @@ pub(crate) fn parse_netflix_response(status: StatusCode, _url: &str, _body: &str
     }
 }
 
+async fn probe_title(client: &Client, id: &str) -> UnlockItem {
+    let url = format!("https://www.netflix.com/title/{id}");
+    match client.get(&url).timeout(TIMEOUT).send().await {
+        Ok(response) => {
+            let status = response.status();
+            let body = super::utils::read_text_limited(response, super::utils::MAX_UNLOCK_BODY_BYTES)
+                .await
+                .unwrap_or_default();
+            parse_netflix_response(status, &url, &body)
+        }
+        Err(e) => {
+            logging!(error, Type::Network, "Netflix title probe failed: {e}");
+            item(UnlockState::Failed, Some("Network connection failed"))
+        }
+    }
+}
+
 pub(super) async fn check_netflix(client: &Client) -> UnlockItem {
     // Always verify concrete title endpoints; CDN reachability alone never
     // counts as an unlock signal.
-    let mut results = Vec::with_capacity(TITLE_IDS.len());
-    for id in TITLE_IDS {
-        let url = format!("https://www.netflix.com/title/{id}");
-        match client.get(&url).timeout(TIMEOUT).send().await {
-            Ok(response) => {
-                let status = response.status();
-                let body = super::utils::read_text_limited(response, super::utils::MAX_UNLOCK_BODY_BYTES)
-                    .await
-                    .unwrap_or_default();
-                results.push(parse_netflix_response(status, &url, &body));
-            }
-            Err(e) => {
-                logging!(error, Type::Network, "Netflix title probe failed: {e}");
-                results.push(item(UnlockState::Failed, Some("Network connection failed")));
-            }
-        }
-    }
-
-    let states: Vec<UnlockState> = results.iter().map(|r| r.state).collect();
+    let (r0, r1) = tokio::join!(probe_title(client, TITLE_IDS[0]), probe_title(client, TITLE_IDS[1]));
+    let states = [r0.state, r1.state];
 
     if states.contains(&UnlockState::Blocked) {
         return item(UnlockState::Blocked, Some("IP banned or region blocked by Netflix"));

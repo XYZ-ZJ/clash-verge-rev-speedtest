@@ -17,14 +17,13 @@ pub async fn update_launch() -> Result<()> {
             schtasks::set_auto_launch(is_enable, is_admin).await?;
         }
         _ => {
-            use clash_verge_logging::logging_error;
             use tauri_plugin_autostart::ManagerExt as _;
 
             let autostart_manager = app_handle.autolaunch();
             if is_enable {
-                logging_error!(Type::System, "{:?}", autostart_manager.enable());
+                autostart_manager.enable()?;
             } else {
-                logging_error!(Type::System, "{:?}", autostart_manager.disable());
+                autostart_manager.disable()?;
             }
         }
     }

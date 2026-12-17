@@ -524,6 +524,27 @@ pub async fn select_node(args: Value) -> Result<Value, String> {
     Ok(json!({ "group": group, "node": node }))
 }
 
+fn clamp_guard_duration(args: &Value) -> Option<u64> {
+    args.get("guard_duration")
+        .and_then(|v| v.as_u64())
+        .map(|d| d.clamp(1, 86_400))
+}
+
+fn build_tun_patch(obj: &serde_json::Map<String, Value>) -> Result<Mapping, String> {
+    let mut tun_map = Mapping::new();
+    for (k, v) in obj {
+        if k == "enable" {
+            continue;
+        }
+        if !crate::constants::tun::GUI_KEYS.contains(&k.as_str()) {
+            return Err(format!("unsupported tun option key: '{k}'"));
+        }
+        let yaml_val = serde_yaml_ng::to_value(v).map_err(|e| format!("invalid value for tun option '{k}': {e}"))?;
+        tun_map.insert(serde_yaml_ng::Value::String(k.clone()), yaml_val);
+    }
+    Ok(tun_map)
+}
+
 pub async fn set_system_proxy(args: Value) -> Result<Value, String> {
     let patch = IVerge {
         enable_system_proxy: args.get("enable").and_then(|v| v.as_bool()),
@@ -532,7 +553,7 @@ pub async fn set_system_proxy(args: Value) -> Result<Value, String> {
         system_proxy_bypass: args.get("bypass").and_then(|v| v.as_str()).map(Into::into),
         use_default_bypass: args.get("use_default_bypass").and_then(|v| v.as_bool()),
         enable_proxy_guard: args.get("guard").and_then(|v| v.as_bool()),
-        proxy_guard_duration: args.get("guard_duration").and_then(|v| v.as_u64()),
+        proxy_guard_duration: clamp_guard_duration(&args),
         ..IVerge::default()
     };
     feat::patch_verge(&patch, false).await.map_err(|e| format!("{e:#}"))?;
@@ -547,15 +568,7 @@ pub async fn set_tun_mode(args: Value) -> Result<Value, String> {
     if let Some(tun_opts) = args.get("tun_options")
         && let Some(obj) = tun_opts.as_object()
     {
-        let mut tun_map = Mapping::new();
-        for (k, v) in obj {
-            if k == "enable" {
-                continue;
-            }
-            if let Ok(yaml_val) = serde_yaml_ng::to_value(v) {
-                tun_map.insert(serde_yaml_ng::Value::String(k.clone()), yaml_val);
-            }
-        }
+        let tun_map = build_tun_patch(obj)?;
         if !tun_map.is_empty() {
             let mut clash_patch = Mapping::new();
             clash_patch.insert(
@@ -659,4 +672,41 @@ pub async fn update_proxy_chain(args: Value) -> Result<Value, String> {
         "applied": true,
         "note": "Runtime-only proxy chain updated; will reset on profile reload."
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_tun_patch, clamp_guard_duration};
+    use serde_json::json;
+
+    #[test]
+    fn tun_patch_rejects_unknown_keys_and_allows_gui_keys() {
+        let valid = json!({ "enable": true, "stack": "gvisor", "mtu": 1500 });
+        if let Some(obj) = valid.as_object() {
+            let patch = build_tun_patch(obj);
+            assert!(patch.is_ok());
+            if let Ok(map) = patch {
+                assert!(map.get("enable").is_none());
+                assert!(map.get("stack").is_some());
+                assert!(map.get("mtu").is_some());
+            }
+        }
+
+        let unsafe_opts = json!({ "stack": "gvisor", "exec-command": "/bin/sh" });
+        if let Some(obj) = unsafe_opts.as_object() {
+            let err = build_tun_patch(obj);
+            assert!(err.is_err());
+        }
+    }
+
+    #[test]
+    fn guard_duration_clamps_to_valid_range() {
+        assert_eq!(clamp_guard_duration(&json!({ "guard_duration": 0 })), Some(1));
+        assert_eq!(clamp_guard_duration(&json!({ "guard_duration": 30 })), Some(30));
+        assert_eq!(
+            clamp_guard_duration(&json!({ "guard_duration": 999_999 })),
+            Some(86_400)
+        );
+        assert_eq!(clamp_guard_duration(&json!({ "guard_duration": -5 })), None);
+    }
 }

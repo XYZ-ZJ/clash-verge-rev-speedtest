@@ -243,7 +243,14 @@ export function parsePortOrDefault(
   port: string | undefined,
   dft: number,
 ): number {
-  return parseInteger(port) ?? dft
+  if (port === undefined || port.trim() === '') {
+    return dft
+  }
+  const parsed = parsePortStrict(port)
+  if (parsed === undefined) {
+    throw new Error(`Invalid port: ${port}`)
+  }
+  return parsed
 }
 
 const IP_VERSIONS = [

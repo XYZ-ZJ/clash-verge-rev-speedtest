@@ -219,9 +219,9 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
       let hostname = ''
       try {
         hostname = await getSystemHostname()
-        debugLog('获取到主机名:', hostname)
+        debugLog('Resolved hostname:', hostname)
       } catch (err) {
-        console.error('获取主机名失败:', err)
+        console.error('Failed to get hostname:', err)
       }
 
       const options = ['127.0.0.1', 'localhost']
@@ -230,21 +230,21 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
         if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
           hostname = `${hostname}.local`
           options.push(hostname)
-          debugLog('主机名已添加到选项中:', hostname)
+          debugLog('Added hostname to options:', hostname)
         } else {
-          debugLog('主机名与已有选项重复:', hostname)
+          debugLog('Hostname already in options:', hostname)
         }
       } else {
-        debugLog('主机名为空')
+        debugLog('Hostname is empty')
       }
 
       options.push(...ipAddresses)
 
       const uniqueOptions = Array.from(new Set(options))
-      debugLog('最终选项列表:', uniqueOptions)
+      debugLog('Final host options:', uniqueOptions)
       setHostOptions(uniqueOptions)
     } catch (error) {
-      console.error('获取网络接口失败:', error)
+      console.error('Failed to get network interfaces:', error)
       setHostOptions(['127.0.0.1', 'localhost'])
     }
   }
@@ -287,9 +287,6 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
       return
     }
 
-    setSaving(true)
-    setOpen(false)
-    setSaving(false)
     const patch: Partial<IVergeConfig> = {}
 
     if (value.guard !== enable_proxy_guard) {
@@ -325,25 +322,25 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
       patch.proxy_host = proxyHost
     }
 
-    Promise.resolve().then(async () => {
-      try {
-        if (Object.keys(patch).length > 0) {
-          mutateVerge({ ...verge, ...patch })
-        }
-        if (Object.keys(patch).length > 0) {
-          await patchVerge(patch)
-        }
-        try {
-          await invalidateProxyState()
-        } catch (err) {
-          console.warn('代理状态更新失败:', err)
-        }
-      } catch (err) {
-        console.error('配置保存失败:', err)
-        mutateVerge()
-        showNotice.error(err)
+    setSaving(true)
+    try {
+      if (Object.keys(patch).length > 0) {
+        mutateVerge((prev) => (prev ? { ...prev, ...patch } : prev))
+        await patchVerge(patch)
       }
-    })
+      try {
+        await invalidateProxyState()
+      } catch (err) {
+        console.warn('Failed to refresh proxy state:', err)
+      }
+      setOpen(false)
+    } catch (err) {
+      console.error('Failed to save sysproxy config:', err)
+      mutateVerge()
+      showNotice.error(err)
+    } finally {
+      setSaving(false)
+    }
   })
 
   return (
@@ -353,8 +350,12 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
       contentSx={{ width: 450, maxHeight: 565 }}
       okBtn={t('shared.actions.save')}
       cancelBtn={t('shared.actions.cancel')}
-      onClose={() => setOpen(false)}
-      onCancel={() => setOpen(false)}
+      onClose={() => {
+        if (!saving) setOpen(false)
+      }}
+      onCancel={() => {
+        if (!saving) setOpen(false)
+      }}
       onOk={onSave}
       loading={saving}
       disableOk={saving}

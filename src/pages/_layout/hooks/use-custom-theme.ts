@@ -10,6 +10,20 @@ import { useVerge } from '@/hooks/use-verge'
 import { defaultDarkTheme, defaultTheme } from '@/pages/_theme'
 import { useSetThemeMode, useThemeMode } from '@/services/states'
 
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+const sanitizeCssColor = (color: string, fallback: string): string => {
+  const trimmed = color.trim()
+  if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
+    return CSS.supports('color', trimmed) ? trimmed : fallback
+  }
+  return /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([^;{}<>]+\)|[a-zA-Z]+)$/.test(
+    trimmed,
+  )
+    ? trimmed
+    : fallback
+}
+
 const CSS_INJECTION_SCOPE_ROOT = '[data-css-injection-root]'
 const CSS_INJECTION_SCOPE_LIMIT =
   ':is(.monaco-editor .view-lines, .monaco-editor .view-line, .monaco-editor .margin, .monaco-editor .margin-view-overlays, .monaco-editor .view-overlays, .monaco-editor [class^="mtk"], .monaco-editor [class*=" mtk"])'
@@ -333,15 +347,32 @@ export const useCustomTheme = () => {
     const id = setTimeout(() => {
       const dom = document.querySelector('#Gradient2')
       if (dom) {
-        dom.innerHTML = `
-        <stop offset="0%" stop-color="${theme.palette.primary.main}" />
-        <stop offset="80%" stop-color="${theme.palette.primary.dark}" />
-        <stop offset="100%" stop-color="${theme.palette.primary.dark}" />
-        `
+        const dt = mode === 'light' ? defaultTheme : defaultDarkTheme
+        const mainColor = sanitizeCssColor(
+          theme.palette.primary.main,
+          dt.primary_color,
+        )
+        const darkColor = sanitizeCssColor(
+          theme.palette.primary.dark,
+          dt.primary_color,
+        )
+        const stops: Array<[string, string]> = [
+          ['0%', mainColor],
+          ['80%', darkColor],
+          ['100%', darkColor],
+        ]
+        dom.replaceChildren(
+          ...stops.map(([offset, stopColor]) => {
+            const stop = document.createElementNS(SVG_NS, 'stop')
+            stop.setAttribute('offset', offset)
+            stop.setAttribute('stop-color', stopColor)
+            return stop
+          }),
+        )
       }
     }, 0)
     return () => clearTimeout(id)
-  }, [theme.palette.primary.main, theme.palette.primary.dark])
+  }, [mode, theme.palette.primary.main, theme.palette.primary.dark])
 
   return { theme }
 }

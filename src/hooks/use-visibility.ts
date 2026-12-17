@@ -67,8 +67,10 @@ const startVisibilityListeners = () => {
     document.removeEventListener('pointerdown', handlePointerDown)
     document.removeEventListener('visibilitychange', handleVisibleEvent)
     window.removeEventListener('focus', handleVisibleEvent)
-    void unlistenFocusChanged.then((unlisten) => unlisten())
-    void unlistenCloseRequested.then((unlisten) => unlisten())
+    void unlistenFocusChanged.then((unlisten) => unlisten()).catch(console.warn)
+    void unlistenCloseRequested
+      .then((unlisten) => unlisten())
+      .catch(console.warn)
   }
 }
 

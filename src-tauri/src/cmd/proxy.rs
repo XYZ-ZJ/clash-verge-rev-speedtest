@@ -144,7 +144,8 @@ fn detect_node_feature(map: &Mapping) -> Option<NodeFeature> {
     Some(NodeFeature { xhttp: true, xmux })
 }
 
-type FileFeatureCacheEntry = (Option<std::time::SystemTime>, BTreeMap<String, NodeFeature>);
+type FileStamp = (Option<std::time::SystemTime>, Option<u64>);
+type FileFeatureCacheEntry = (FileStamp, BTreeMap<String, NodeFeature>);
 type FileFeatureCache = Mutex<HashMap<std::path::PathBuf, FileFeatureCacheEntry>>;
 
 static FILE_FEATURE_CACHE: OnceLock<FileFeatureCache> = OnceLock::new();
@@ -161,19 +162,26 @@ fn scan_proxies_slice(proxies: &[Value], features: &mut BTreeMap<String, NodeFea
     }
 }
 
-fn scan_provider_file(full_path: &std::path::Path, features: &mut BTreeMap<String, NodeFeature>) {
+fn scan_provider_file_tracked(
+    full_path: &std::path::Path,
+    features: &mut BTreeMap<String, NodeFeature>,
+    tracked: Option<&mut Vec<(std::path::PathBuf, FileStamp)>>,
+) {
     if !full_path.is_file() {
         return;
     }
-    let mtime = full_path.metadata().and_then(|m| m.modified()).ok();
+    let stamp = file_stamp(full_path);
+    if let Some(tracked) = tracked {
+        tracked.push((full_path.to_path_buf(), stamp));
+    }
     let cache_mutex = FILE_FEATURE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
 
     let cached_feats = cache_mutex
         .lock()
         .ok()
         .and_then(|cache| cache.get(full_path).cloned())
-        .and_then(|(cached_mtime, cached_feats)| {
-            if cached_mtime == mtime && mtime.is_some() {
+        .and_then(|(cached_stamp, cached_feats)| {
+            if cached_stamp == stamp && stamp.0.is_some() {
                 Some(cached_feats)
             } else {
                 None
@@ -201,7 +209,7 @@ fn scan_provider_file(full_path: &std::path::Path, features: &mut BTreeMap<Strin
         if cache.len() >= 128 {
             cache.clear();
         }
-        cache.insert(full_path.to_path_buf(), (mtime, file_feats.clone()));
+        cache.insert(full_path.to_path_buf(), (stamp, file_feats.clone()));
     }
     features.extend(file_feats);
 }
@@ -210,6 +218,7 @@ fn scan_provider_path(
     provider_map: &Mapping,
     app_dir: Option<&std::path::Path>,
     entry: &mut BTreeMap<String, NodeFeature>,
+    tracked: Option<&mut Vec<(std::path::PathBuf, FileStamp)>>,
 ) {
     let Some(raw_path) = provider_map.get("path").and_then(|v| v.as_str()) else {
         return;
@@ -238,10 +247,14 @@ fn scan_provider_path(
     if !canonical_path.starts_with(&canonical_dir) || !canonical_path.is_file() {
         return;
     }
-    scan_provider_file(&canonical_path, entry);
+    scan_provider_file_tracked(&canonical_path, entry, tracked);
 }
 
-fn scan_providers(providers: &Mapping, provider_features: &mut BTreeMap<String, BTreeMap<String, NodeFeature>>) {
+fn scan_providers_tracked(
+    providers: &Mapping,
+    provider_features: &mut BTreeMap<String, BTreeMap<String, NodeFeature>>,
+    mut tracked: Option<&mut Vec<(std::path::PathBuf, FileStamp)>>,
+) {
     let app_dir = crate::utils::dirs::app_home_dir().ok();
     for (key, val) in providers {
         let Some(provider_name) = key.as_str() else {
@@ -257,8 +270,13 @@ fn scan_providers(providers: &Mapping, provider_features: &mut BTreeMap<String, 
             scan_proxies_slice(payload, entry);
         }
 
-        scan_provider_path(provider_map, app_dir.as_deref(), entry);
+        scan_provider_path(provider_map, app_dir.as_deref(), entry, tracked.as_deref_mut());
     }
+}
+
+#[cfg(test)]
+fn scan_providers(providers: &Mapping, provider_features: &mut BTreeMap<String, BTreeMap<String, NodeFeature>>) {
+    scan_providers_tracked(providers, provider_features, None);
 }
 
 fn is_unc_or_non_disk_prefix(path: &std::path::Path) -> bool {
@@ -271,20 +289,24 @@ fn is_unc_or_non_disk_prefix(path: &std::path::Path) -> bool {
     )
 }
 
-fn scan_current_profile(features: &mut BTreeMap<String, NodeFeature>) {
+fn scan_current_profile_tracked(
+    features: &mut BTreeMap<String, NodeFeature>,
+    tracked: Option<&mut Vec<(std::path::PathBuf, FileStamp)>>,
+) {
     let Ok(profiles_yaml) = crate::utils::dirs::profiles_path() else {
         return;
     };
     let Ok(profiles_dir) = crate::utils::dirs::app_profiles_dir() else {
         return;
     };
-    scan_current_profile_from(&profiles_yaml, &profiles_dir, features);
+    scan_current_profile_from(&profiles_yaml, &profiles_dir, features, tracked);
 }
 
 fn scan_current_profile_from(
     profiles_yaml: &std::path::Path,
     profiles_dir: &std::path::Path,
     features: &mut BTreeMap<String, NodeFeature>,
+    tracked: Option<&mut Vec<(std::path::PathBuf, FileStamp)>>,
 ) {
     if !profiles_yaml.is_file() {
         return;
@@ -322,7 +344,7 @@ fn scan_current_profile_from(
     }
 
     let profile_path = profiles_dir.join(file_name);
-    scan_provider_file(&profile_path, features);
+    scan_provider_file_tracked(&profile_path, features, tracked);
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -334,10 +356,11 @@ struct NodeFeatureCacheKey {
 struct NodeFeatureCacheEntry {
     runtime: std::sync::Weak<Box<crate::config::runtime::IRuntime>>,
     key: NodeFeatureCacheKey,
+    scanned_files: Vec<(std::path::PathBuf, FileStamp)>,
     scopes: NodeFeatureScopes,
 }
 
-fn file_stamp(path: &std::path::Path) -> (Option<std::time::SystemTime>, Option<u64>) {
+fn file_stamp(path: &std::path::Path) -> FileStamp {
     match std::fs::metadata(path) {
         Ok(meta) => (meta.modified().ok(), Some(meta.len())),
         Err(_) => (None, None),
@@ -366,23 +389,29 @@ fn collect_node_features(runtime: &std::sync::Arc<Box<crate::config::runtime::IR
             .runtime
             .upgrade()
             .is_some_and(|cached| std::sync::Arc::ptr_eq(&cached, runtime))
+        && entry
+            .scanned_files
+            .iter()
+            .all(|(path, stamp)| file_stamp(path) == *stamp)
     {
         return entry.scopes.clone();
     }
 
     let mut scopes = NodeFeatureScopes::default();
+    let mut scanned_files = Vec::new();
     if let Some(proxies) = config.get("proxies").and_then(|v| v.as_sequence()) {
         scan_proxies_slice(proxies, &mut scopes.core);
     }
 
     if let Some(providers) = config.get("proxy-providers").and_then(|v| v.as_mapping()) {
-        scan_providers(providers, &mut scopes.providers);
+        scan_providers_tracked(providers, &mut scopes.providers, Some(&mut scanned_files));
     }
 
-    scan_current_profile(&mut scopes.core);
+    scan_current_profile_tracked(&mut scopes.core, Some(&mut scanned_files));
     *CACHE.lock() = Some(NodeFeatureCacheEntry {
         runtime: std::sync::Arc::downgrade(runtime),
         key,
+        scanned_files,
         scopes: scopes.clone(),
     });
     scopes
@@ -552,10 +581,43 @@ mod tests {
         )?;
 
         let mut features = BTreeMap::new();
-        super::scan_current_profile_from(&profiles_yaml, &profiles_dir, &mut features);
+        super::scan_current_profile_from(&profiles_yaml, &profiles_dir, &mut features, None);
 
         let feat = features.get("XhttpNode");
         assert!(feat.is_some_and(|f| f.xhttp && f.xmux));
+        Ok(())
+    }
+
+    #[test]
+    fn provider_file_cache_invalidates_when_file_changes() -> anyhow::Result<()> {
+        struct TempDirGuard(std::path::PathBuf);
+        impl Drop for TempDirGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let base = std::env::temp_dir().join(format!("clash-verge-provider-cache-{}", std::process::id()));
+        let _guard = TempDirGuard(base.clone());
+        std::fs::create_dir_all(&base)?;
+        let provider_path = base.join("provider.yaml");
+
+        std::fs::write(&provider_path, "proxies:\n  - name: NodeA\n    network: ws\n")?;
+        let mut features = BTreeMap::new();
+        let mut tracked = Vec::new();
+        super::scan_provider_file_tracked(&provider_path, &mut features, Some(&mut tracked));
+        assert!(!features.contains_key("NodeA"));
+        assert_eq!(tracked.len(), 1);
+        let first_stamp = tracked[0].1;
+
+        std::fs::write(
+            &provider_path,
+            "proxies:\n  - name: NodeA\n    network: xhttp\n    xhttp-opts:\n      reuse-settings:\n        max-concurrency: \"4\"\n",
+        )?;
+        let mut updated_features = BTreeMap::new();
+        super::scan_provider_file_tracked(&provider_path, &mut updated_features, Some(&mut tracked));
+        assert!(updated_features.get("NodeA").is_some_and(|f| f.xhttp && f.xmux));
+        assert_ne!(tracked[1].1, first_stamp);
         Ok(())
     }
 }

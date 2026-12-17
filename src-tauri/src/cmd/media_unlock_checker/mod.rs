@@ -11,6 +11,8 @@ use tauri::{command, ipc::Channel};
 
 /// Cache lifetime for unlock results, keyed by `(proxy exit IP, service name)`.
 const UNLOCK_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+/// Maximum number of entries kept in the in-memory unlock cache.
+const MAX_UNLOCK_CACHE_ENTRIES: usize = 256;
 /// Maximum number of live checks running concurrently.
 const MAX_CONCURRENT_CHECKS: usize = 4;
 
@@ -42,15 +44,33 @@ fn cache_get(exit_ip: Option<&str>, name: &str) -> Option<UnlockItem> {
     item
 }
 
+fn cache_put_into(cache: &mut UnlockCache, exit_ip: Option<&str>, item: &UnlockItem, max_entries: usize) {
+    cache.retain(|_, entry| entry.cached_at.elapsed() < UNLOCK_CACHE_TTL);
+    let key = cache_key(exit_ip, &item.name);
+    if !cache.contains_key(&key) {
+        while cache.len() >= max_entries {
+            let Some(oldest_key) = cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.cached_at)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            cache.remove(&oldest_key);
+        }
+    }
+    cache.insert(
+        key,
+        CachedUnlock {
+            item: item.clone(),
+            cached_at: Instant::now(),
+        },
+    );
+}
+
 fn cache_put(exit_ip: Option<&str>, item: &UnlockItem) {
     if let Ok(mut cache) = unlock_cache().lock() {
-        cache.insert(
-            cache_key(exit_ip, &item.name),
-            CachedUnlock {
-                item: item.clone(),
-                cached_at: Instant::now(),
-            },
-        );
+        cache_put_into(&mut cache, exit_ip, item, MAX_UNLOCK_CACHE_ENTRIES);
     }
 }
 
@@ -172,14 +192,15 @@ pub fn get_unlock_items() -> Vec<UnlockItem> {
 
 async fn create_client() -> Result<Client, String> {
     let port = crate::config::MixedPort::effective().await;
-    let proxy = Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|error| format!("创建代理失败: {error}"))?;
+    let proxy =
+        Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|error| format!("failed to build proxy: {error}"))?;
 
     Client::builder()
         .use_rustls_tls()
         .http1_only()
         .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
-        .timeout(Duration::from_secs(14))
-        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(8))
+        .connect_timeout(Duration::from_secs(5))
         .tcp_keepalive(Duration::from_secs(60))
         .cookie_store(true)
         .proxy(proxy)
@@ -303,5 +324,41 @@ mod tests {
         assert!(cache_get(Some("1.2.3.4"), "Netflix").is_some());
         // A different exit IP must not hit the same cache entry.
         assert!(cache_get(Some("5.6.7.8"), "Netflix").is_none());
+    }
+
+    #[test]
+    fn cache_put_prunes_expired_and_evicts_oldest_over_cap() {
+        let mut cache = UnlockCache::new();
+        let expired_time = Instant::now() - UNLOCK_CACHE_TTL - Duration::from_secs(1);
+        cache.insert(
+            cache_key(Some("1.1.1.1"), "Expired"),
+            CachedUnlock {
+                item: UnlockItem::pending("Expired"),
+                cached_at: expired_time,
+            },
+        );
+        cache.insert(
+            cache_key(Some("1.1.1.1"), "Oldest"),
+            CachedUnlock {
+                item: UnlockItem::pending("Oldest"),
+                cached_at: Instant::now() - Duration::from_secs(30),
+            },
+        );
+        cache.insert(
+            cache_key(Some("1.1.1.1"), "Newer"),
+            CachedUnlock {
+                item: UnlockItem::pending("Newer"),
+                cached_at: Instant::now() - Duration::from_secs(10),
+            },
+        );
+
+        let fresh = UnlockItem::pending("Fresh");
+        cache_put_into(&mut cache, Some("1.1.1.1"), &fresh, 2);
+
+        assert!(!cache.contains_key(&cache_key(Some("1.1.1.1"), "Expired")));
+        assert!(!cache.contains_key(&cache_key(Some("1.1.1.1"), "Oldest")));
+        assert!(cache.contains_key(&cache_key(Some("1.1.1.1"), "Newer")));
+        assert!(cache.contains_key(&cache_key(Some("1.1.1.1"), "Fresh")));
+        assert_eq!(cache.len(), 2);
     }
 }

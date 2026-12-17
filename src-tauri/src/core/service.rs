@@ -189,7 +189,7 @@ async fn probe_service_capabilities() -> ServiceCapabilities {
             logging!(
                 warn,
                 Type::Service,
-                "服务协议查询返回 {}: {}；配置变更将走重启路径",
+                "Service protocol query returned {}: {}; config changes will restart core",
                 response.code,
                 response.message
             );
@@ -200,7 +200,7 @@ async fn probe_service_capabilities() -> ServiceCapabilities {
             logging!(
                 warn,
                 Type::Service,
-                "无法查询服务协议版本: {error:#}；配置变更将走重启路径"
+                "Failed to query service protocol version: {error:#}; config changes will restart core"
             );
             ServiceCapabilities::default()
         }
@@ -702,8 +702,11 @@ fn uninstall_service() -> Result<()> {
             .arg(&uninstall_path)
             .status()?;
 
-        // 如果 pkexec 执行失败，回退到 sudo
+        // Fall back to sudo only when pkexec itself could not run; do not re-prompt if auth was cancelled.
         if !result.success() {
+            if let Some(code @ (126 | 127)) = result.code() {
+                bail!("service uninstall authentication cancelled (pkexec exit code {code})");
+            }
             logging!(
                 warn,
                 Type::Service,
@@ -804,11 +807,11 @@ fn reinstall_service() -> Result<()> {
     install_service()
 }
 
-/// 强制重装服务（UI修复按钮）
+/// Force-reinstall the service (UI repair button).
 fn force_reinstall_service() -> Result<()> {
-    logging!(info, Type::Service, "用户请求强制重装服务");
+    logging!(info, Type::Service, "User requested force service reinstall");
     install_service().map_err(|err| {
-        logging!(error, Type::Service, "强制重装服务失败: {}", err);
+        logging!(error, Type::Service, "Force service reinstall failed: {}", err);
         err
     })
 }
@@ -879,7 +882,7 @@ pub(super) async fn stage_runtime_by_service(config_file: &Path) -> Result<Stage
 
     let response = clash_verge_service_ipc::stage_runtime(&credentials, &session, &runtime)
         .await
-        .context("无法连接到Clash Verge Service")?;
+        .context("Failed to connect to Clash Verge Service")?;
     if response.code > 0 {
         return Ok(StageRequest::Refused {
             code: response.code,
@@ -889,7 +892,7 @@ pub(super) async fn stage_runtime_by_service(config_file: &Path) -> Result<Stage
     response
         .data
         .map(StageRequest::Answered)
-        .context("Clash Verge Service 未返回运行时暂存结果")
+        .context("Clash Verge Service did not return runtime staging outcome")
 }
 
 #[derive(Debug)]
@@ -931,7 +934,7 @@ pub(super) fn record_residual_service(error: &anyhow::Error) {
     }
 }
 
-/// 尝试使用服务启动core
+/// Try starting the core via the service.
 #[tracing::instrument(skip_all, level = "info", fields(generation = tracing::field::Empty, staging = tracing::field::Empty, code = tracing::field::Empty, outcome = tracing::field::Empty))]
 pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()> {
     clear_active_service_session();
@@ -949,7 +952,7 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
         Err(error) => {
             tracing::Span::current().record("outcome", "ipc-unreachable");
             start_owner_monitor();
-            return Err(error).context("无法连接到Clash Verge Service");
+            return Err(error).context("Failed to connect to Clash Verge Service");
         }
     };
 
@@ -960,7 +963,7 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
         logging!(
             error,
             Type::Service,
-            "启动核心失败 (code {}): {}",
+            "Failed to start core (code {}): {}",
             response.code,
             err_msg
         );
@@ -984,7 +987,9 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
         ));
     }
 
-    let result = response.data.context("Clash Verge Service 未返回会话信息")?;
+    let result = response
+        .data
+        .context("Clash Verge Service did not return session info")?;
     tracing::Span::current().record("generation", result.session.generation);
     let capabilities = probe_service_capabilities().await;
     tracing::Span::current().record("staging", capabilities.runtime_staging);
@@ -1007,13 +1012,13 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
     logging!(
         info,
         Type::Service,
-        "服务成功启动核心 (session generation {})",
+        "Service started core successfully (session generation {})",
         result.session.generation
     );
     Ok(())
 }
 
-// 以服务启动core
+// Start core via service.
 pub(super) async fn run_core_by_service(config_file: &Path) -> Result<()> {
     SERVICE_MANAGER.refresh().await?;
 
@@ -1022,7 +1027,11 @@ pub(super) async fn run_core_by_service(config_file: &Path) -> Result<()> {
         bail!("service is not ready after refresh: {status:?}");
     }
 
-    logging!(info, Type::Service, "服务已运行且版本匹配，直接使用");
+    logging!(
+        info,
+        Type::Service,
+        "Service is running and version matches, using directly"
+    );
     start_with_existing_service(config_file).await
 }
 
@@ -1042,7 +1051,7 @@ pub(super) async fn get_clash_logs_by_service() -> Result<Vec<String>> {
         clash_verge_service_ipc::get_clash_logs(&credentials)
     })
     .await;
-    let response = response.context("无法连接到Clash Verge Service")?;
+    let response = response.context("Failed to connect to Clash Verge Service")?;
 
     if response.code > 0 {
         if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
@@ -1061,15 +1070,15 @@ pub(crate) async fn get_clash_log_snapshot_by_service() -> Result<String> {
         clash_verge_service_ipc::get_clash_log_snapshot(&credentials)
     })
     .await;
-    let response = response.context("无法连接到Clash Verge Service")?;
+    let response = response.context("Failed to connect to Clash Verge Service")?;
     if response.code > 0 {
         if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
             recover_after_owner_loss(generation, OwnerRecoveryReason::Displaced, None).await;
         }
         bail!(response.message);
     }
-    let encoded = response.data.context("服务未返回核心日志快照")?;
-    let content = decode_hex(&encoded).context("服务返回了无效的核心日志快照")?;
+    let encoded = response.data.context("Service did not return core log snapshot")?;
+    let content = decode_hex(&encoded).context("Service returned invalid core log snapshot")?;
     Ok(String::from_utf8_lossy_owned(content))
 }
 
@@ -1408,7 +1417,7 @@ async fn fetch_runtime_file(
             file.flush().await?;
             return Ok(Fetch::Complete { len, mtime_ns });
         }
-        let chunk = decode_hex(&hex).context("服务返回了无效的运行时文件")?;
+        let chunk = decode_hex(&hex).context("Service returned invalid runtime file")?;
         if chunk.is_empty() {
             bail!("the service returned an empty chunk before the end of the file");
         }
@@ -1446,7 +1455,7 @@ async fn read_chunk(
 ) -> Result<Option<(Option<String>, u64, Option<u64>)>> {
     let response = clash_verge_service_ipc::read_runtime_file(credentials, session, request)
         .await
-        .context("无法连接到Clash Verge Service")?;
+        .context("Failed to connect to Clash Verge Service")?;
     if response.code == ServiceErrorCode::NotActive as u16
         || response.code == ServiceErrorCode::StaleOwnerSession as u16
     {
@@ -1455,10 +1464,12 @@ async fn read_chunk(
     if response.code > 0 {
         bail!(response.message);
     }
-    Ok(Some(match response.data.context("服务未返回运行时文件")? {
-        RuntimeFileOutcome::Absent => (None, 0, None),
-        RuntimeFileOutcome::Chunk { hex, len, mtime_ns } => (Some(hex), len, mtime_ns),
-    }))
+    Ok(Some(
+        match response.data.context("Service did not return runtime file")? {
+            RuntimeFileOutcome::Absent => (None, 0, None),
+            RuntimeFileOutcome::Chunk { hex, len, mtime_ns } => (Some(hex), len, mtime_ns),
+        },
+    ))
 }
 
 // updatedAt changes after cache writes; compare it before and after readback.
@@ -1582,7 +1593,7 @@ async fn discard_fetched(fetched: Vec<FetchedCache>) {
     }
 }
 
-/// 通过服务停止core
+/// Stop the core via the service.
 #[tracing::instrument(skip_all, level = "info", fields(code = tracing::field::Empty, outcome = tracing::field::Empty))]
 pub(super) async fn stop_core_by_service() -> Result<()> {
     cancel_owner_monitors();
@@ -1605,7 +1616,7 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
         Ok(response) => response,
         Err(error) => {
             start_owner_monitor();
-            return Err(error).context("无法连接到Clash Verge Service");
+            return Err(error).context("Failed to connect to Clash Verge Service");
         }
     };
 
@@ -1625,7 +1636,7 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
         logging!(
             error,
             Type::Service,
-            "停止核心失败 (code {}): {}",
+            "Failed to stop core (code {}): {}",
             response.code,
             err_msg
         );
@@ -1634,7 +1645,7 @@ pub(super) async fn stop_core_by_service() -> Result<()> {
 
     clear_active_service_session();
     tracing::Span::current().record("outcome", "stopped");
-    logging!(info, Type::Service, "服务成功停止核心");
+    logging!(info, Type::Service, "Service stopped core successfully");
     Ok(())
 }
 
@@ -1643,7 +1654,7 @@ pub(crate) async fn update_writer_by_service(writer: &WriterConfig) -> Result<()
     let session = active_service_session()?;
     let response = clash_verge_service_ipc::update_writer(&credentials, &session, writer)
         .await
-        .context("无法连接到Clash Verge Service")?;
+        .context("Failed to connect to Clash Verge Service")?;
     if response.code > 0 {
         logging!(
             warn,
@@ -1669,7 +1680,7 @@ pub(super) async fn set_system_proxy_by_service_with_session(
     let credentials = current_owner_credentials()?;
     let response = clash_verge_service_ipc::set_system_proxy(&credentials, session, proxy)
         .await
-        .context("无法连接到Clash Verge Service")?;
+        .context("Failed to connect to Clash Verge Service")?;
     if response.code > 0 {
         logging!(
             warn,
@@ -1680,7 +1691,9 @@ pub(super) async fn set_system_proxy_by_service_with_session(
         );
         bail!(response.message);
     }
-    response.data.context("Clash Verge Service 未返回系统代理结果")
+    response
+        .data
+        .context("Clash Verge Service did not return system proxy result")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2077,7 +2090,7 @@ async fn run_action_restoring_sidecar<E: RunStateEnv>(
 fn report_non_actionable_status(status: &ServiceStatus) -> Result<()> {
     match status {
         ServiceStatus::Checking => bail!("service status is still being checked"),
-        ServiceStatus::Ready => logging!(info, Type::Service, "服务就绪，直接启动"),
+        ServiceStatus::Ready => logging!(info, Type::Service, "Service is ready, starting directly"),
         ServiceStatus::NotInstalled => {
             logging!(info, Type::Service, "service is not installed; Sidecar is available");
         }
@@ -2085,8 +2098,13 @@ fn report_non_actionable_status(status: &ServiceStatus) -> Result<()> {
             bail!("service needs reinstall; explicit authorization is required");
         }
         ServiceStatus::Unavailable(reason) => {
-            logging!(info, Type::Service, "服务不可用: {}，将使用Sidecar模式", reason);
-            bail!("服务不可用: {}", reason);
+            logging!(
+                info,
+                Type::Service,
+                "Service unavailable: {}, will use Sidecar mode",
+                reason
+            );
+            bail!("Service unavailable: {}", reason);
         }
         ServiceStatus::SidecarAllowed => {
             logging!(

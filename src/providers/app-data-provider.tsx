@@ -39,6 +39,9 @@ const TQ_DEFAULTS = {
   retry: 2,
 } as const
 
+const MAX_CONFIG_RECOVERY_ATTEMPTS = 5
+const CONFIG_RECOVERY_BASE_DELAY_MS = 500
+
 function useStableFn<T extends (...args: never[]) => unknown>(fn: T): T {
   const ref = useRef(fn)
   ref.current = fn
@@ -112,18 +115,55 @@ export const AppDataProvider = ({
   const refreshSysproxy = useStableFn(_refetchSysproxy)
   const refreshRuleProviders = useStableFn(_refetchRuleProviders)
 
-  const retriedConfigRef = useRef(false)
+  const configRetryCountRef = useRef(0)
   useEffect(() => {
-    if (runningMode === 'NotRunning') {
-      retriedConfigRef.current = false
+    if (runningMode === 'NotRunning' || resolveClashMode(clashConfig?.mode)) {
+      configRetryCountRef.current = 0
       return
     }
-    if (!runningMode || isClashConfigPending || retriedConfigRef.current) return
-    if (resolveClashMode(clashConfig?.mode)) return
+    if (
+      !runningMode ||
+      isClashConfigPending ||
+      configRetryCountRef.current >= MAX_CONFIG_RECOVERY_ATTEMPTS
+    ) {
+      return
+    }
+
+    let cancelled = false
+    let timerId: ReturnType<typeof setTimeout> | undefined
+
+    const scheduleRecovery = () => {
+      if (
+        cancelled ||
+        configRetryCountRef.current >= MAX_CONFIG_RECOVERY_ATTEMPTS
+      ) {
+        return
+      }
+      const delay =
+        CONFIG_RECOVERY_BASE_DELAY_MS * 2 ** configRetryCountRef.current
+      timerId = setTimeout(async () => {
+        if (cancelled) return
+        configRetryCountRef.current += 1
+        try {
+          const result = await refreshClashConfig()
+          if (cancelled || resolveClashMode(result?.data?.mode)) {
+            if (!cancelled) configRetryCountRef.current = 0
+            return
+          }
+        } catch {
+          // Core may still be starting up; continue bounded backoff.
+        }
+        scheduleRecovery()
+      }, delay)
+    }
 
     // SWR may exhaust its retries before the core starts accepting requests.
-    retriedConfigRef.current = true
-    void refreshClashConfig()
+    scheduleRecovery()
+
+    return () => {
+      cancelled = true
+      if (timerId !== undefined) clearTimeout(timerId)
+    }
   }, [runningMode, isClashConfigPending, clashConfig?.mode, refreshClashConfig])
 
   const refreshAll = useCallback(async () => {

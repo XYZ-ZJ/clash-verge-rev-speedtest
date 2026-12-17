@@ -17,6 +17,19 @@ import { entry_lightweight_mode } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 
+const AUTO_LITE_MODE_DELAY_MIN = 1
+const AUTO_LITE_MODE_DELAY_MAX = 1440
+const DEFAULT_AUTO_LITE_MODE_DELAY = 10
+
+const clampLiteModeDelay = (value: unknown) => {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(parsed)) return AUTO_LITE_MODE_DELAY_MIN
+  return Math.min(
+    AUTO_LITE_MODE_DELAY_MAX,
+    Math.max(AUTO_LITE_MODE_DELAY_MIN, Math.round(parsed)),
+  )
+}
+
 export function LiteModeViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
   const { verge, patchVerge } = useVerge()
@@ -24,7 +37,7 @@ export function LiteModeViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const [open, setOpen] = useState(false)
   const [values, setValues] = useState({
     autoEnterLiteMode: false,
-    autoEnterLiteModeDelay: 10, // 默认10分钟
+    autoEnterLiteModeDelay: DEFAULT_AUTO_LITE_MODE_DELAY, // Default 10 minutes
   })
 
   useImperativeHandle(ref, () => ({
@@ -32,7 +45,9 @@ export function LiteModeViewer({ ref }: { ref?: Ref<DialogRef> }) {
       setOpen(true)
       setValues({
         autoEnterLiteMode: verge?.enable_auto_light_weight_mode ?? false,
-        autoEnterLiteModeDelay: verge?.auto_light_weight_minutes ?? 10,
+        autoEnterLiteModeDelay: clampLiteModeDelay(
+          verge?.auto_light_weight_minutes ?? DEFAULT_AUTO_LITE_MODE_DELAY,
+        ),
       })
     },
     close: () => setOpen(false),
@@ -42,7 +57,9 @@ export function LiteModeViewer({ ref }: { ref?: Ref<DialogRef> }) {
     try {
       await patchVerge({
         enable_auto_light_weight_mode: values.autoEnterLiteMode,
-        auto_light_weight_minutes: values.autoEnterLiteModeDelay,
+        auto_light_weight_minutes: clampLiteModeDelay(
+          values.autoEnterLiteModeDelay,
+        ),
       })
       setOpen(false)
     } catch (err) {
@@ -125,7 +142,7 @@ export function LiteModeViewer({ ref }: { ref?: Ref<DialogRef> }) {
                 onChange={(e) =>
                   setValues((v) => ({
                     ...v,
-                    autoEnterLiteModeDelay: parseInt(e.target.value) || 1,
+                    autoEnterLiteModeDelay: clampLiteModeDelay(e.target.value),
                   }))
                 }
                 slotProps={{
@@ -135,6 +152,10 @@ export function LiteModeViewer({ ref }: { ref?: Ref<DialogRef> }) {
                         {t('shared.units.minutes')}
                       </InputAdornment>
                     ),
+                  },
+                  htmlInput: {
+                    min: AUTO_LITE_MODE_DELAY_MIN,
+                    max: AUTO_LITE_MODE_DELAY_MAX,
                   },
                 }}
               />

@@ -94,6 +94,7 @@ pub struct CoreManager {
     #[cfg(target_os = "windows")]
     job_handle: ArcSwapOption<OwnedHandle>,
     config_update_in_progress: AtomicBool,
+    config_update_notify: tokio::sync::Notify,
     core_readiness_state: AtomicU64,
     startup_error: parking_lot::Mutex<Option<CoreFailure>>,
     sidecar_exit: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -123,6 +124,7 @@ impl Default for CoreManager {
             #[cfg(target_os = "windows")]
             job_handle: ArcSwapOption::new(None),
             config_update_in_progress: AtomicBool::new(false),
+            config_update_notify: tokio::sync::Notify::new(),
             core_readiness_state: AtomicU64::new(0),
             startup_error: parking_lot::Mutex::new(None),
             sidecar_exit: tokio::sync::Mutex::new(None),
@@ -270,6 +272,7 @@ impl CoreManager {
 
     pub(crate) fn finish_config_update(&self) {
         self.config_update_in_progress.store(false, Ordering::Release);
+        self.config_update_notify.notify_waiters();
         // Spawned because the caller may still hold the config write lock this waits for.
         crate::process::AsyncHandler::spawn(|| async {
             logging_error!(Type::Config, crate::config::Config::sync_dns_override().await);
@@ -362,5 +365,41 @@ mod startup_error_tests {
         for _ in 0..2 {
             assert_eq!(manager.get_startup_error().as_ref(), Some(&failure));
         }
+    }
+
+    #[tokio::test]
+    async fn acquire_config_update_waits_for_in_flight_update_and_times_out_when_stuck() -> anyhow::Result<()> {
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let manager = Arc::new(CoreManager::isolated());
+        assert!(manager.try_start_config_update());
+
+        let (acquired_tx, acquired_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let waiter_mgr = Arc::clone(&manager);
+        let waiter = tokio::spawn(async move {
+            let guard = waiter_mgr.acquire_config_update(Duration::from_secs(2)).await?;
+            let _ = acquired_tx.send(());
+            let _ = release_rx.await;
+            drop(guard);
+            Ok::<(), anyhow::Error>(())
+        });
+
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        manager.finish_config_update();
+
+        acquired_rx.await?;
+        // While held by the spawned task, a short timeout should fail cleanly as busy.
+        let Err(err) = manager.acquire_config_update(Duration::from_millis(40)).await else {
+            anyhow::bail!("should time out while guard is held");
+        };
+        assert!(err.to_string().contains("already running"));
+
+        let _ = release_tx.send(());
+        waiter.await??;
+        // Once released, acquiring succeeds immediately.
+        let _guard = manager.acquire_config_update(Duration::from_millis(40)).await?;
+        Ok(())
     }
 }

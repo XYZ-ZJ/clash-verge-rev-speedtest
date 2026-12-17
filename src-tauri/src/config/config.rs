@@ -34,8 +34,21 @@ pub(crate) struct Config {
 
 static CONFIG_WRITE_LOCK: Mutex<()> = Mutex::const_new(());
 
-static RUNTIME_YAML_CACHE: parking_lot::Mutex<Option<(u64, std::sync::Arc<std::string::String>)>> =
+static RUNTIME_YAML_CACHE: parking_lot::Mutex<Option<([u8; 32], std::sync::Arc<std::string::String>)>> =
     parking_lot::Mutex::new(None);
+
+struct Sha256Hasher(sha2::Sha256);
+
+impl std::hash::Hasher for Sha256Hasher {
+    fn write(&mut self, bytes: &[u8]) {
+        use sha2::Digest as _;
+        self.0.update(bytes);
+    }
+
+    fn finish(&self) -> u64 {
+        0
+    }
+}
 
 impl Config {
     async fn global() -> &'static Self {
@@ -131,7 +144,7 @@ impl Config {
             logging!(
                 warn,
                 Type::Config,
-                "Profile items 无法加载，跳过默认项初始化以保留现有配置文件"
+                "Profile items failed to load; skipping default item initialization to preserve existing config"
             );
             return Ok(());
         }
@@ -150,13 +163,13 @@ impl Config {
     async fn generate_and_validate() -> Result<Option<(NoticeStatus, String)>> {
         if let Err(err) = Self::generate().await {
             let error_msg: String = err.to_string().into();
-            logging!(error, Type::Config, "生成运行时配置失败: {}", error_msg);
+            logging!(error, Type::Config, "Failed to generate runtime config: {}", error_msg);
             CoreManager::global()
                 .use_default_config(NoticeStatus::ConfigValidateBootError, &error_msg)
                 .await?;
             return Ok(Some((NoticeStatus::ConfigValidateBootError, error_msg)));
         }
-        logging!(debug, Type::Config, "生成运行时配置成功");
+        logging!(debug, Type::Config, "Runtime config generated successfully");
 
         // Run file first: startup rewrites it via use_default_config when validation fails.
         let config_result = match Self::runtime_config_yaml().await {
@@ -165,11 +178,11 @@ impl Config {
         };
 
         if let Ok(yaml) = &config_result {
-            logging!(debug, Type::Config, "开始验证配置");
+            logging!(debug, Type::Config, "Starting config validation");
 
             match CoreConfigValidator::global().validate_config_outcome_with(yaml).await {
                 Ok(outcome) if outcome.is_valid() => {
-                    logging!(debug, Type::Config, "配置验证成功");
+                    logging!(debug, Type::Config, "Config validation succeeded");
                     Ok(None)
                 }
                 Ok(outcome) => {
@@ -177,7 +190,7 @@ impl Config {
                     logging!(
                         warn,
                         Type::Config,
-                        "[首次启动] 配置验证未通过，使用默认最小配置启动: {}",
+                        "[Startup] Config validation failed; falling back to minimal default config: {}",
                         error_msg
                     );
                     CoreManager::global()
@@ -186,7 +199,7 @@ impl Config {
                     Ok(Some((NoticeStatus::ConfigValidateBootError, error_msg)))
                 }
                 Err(err) => {
-                    logging!(warn, Type::Config, "验证过程执行失败: {err:#}");
+                    logging!(warn, Type::Config, "Config validation failed to execute: {err:#}");
                     CoreManager::global()
                         .use_default_config(NoticeStatus::ConfigValidateProcessTerminated, "")
                         .await?;
@@ -195,7 +208,11 @@ impl Config {
             }
         } else {
             let error_msg = config_result.err().map(|err| err.to_string()).unwrap_or_default();
-            logging!(warn, Type::Config, "生成配置文件失败，使用默认配置: {error_msg}");
+            logging!(
+                warn,
+                Type::Config,
+                "Failed to generate config file; using default config: {error_msg}"
+            );
             CoreManager::global()
                 .use_default_config(NoticeStatus::ConfigValidateError, "")
                 .await?;
@@ -218,9 +235,10 @@ impl Config {
                 .as_ref()
                 .or_else(|| runtime_data.config.as_ref())
                 .ok_or_else(|| anyhow!("failed to generate runtime config, might need to restart application"))?;
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            use sha2::Digest as _;
+            let mut hasher = Sha256Hasher(sha2::Sha256::new());
             std::hash::Hash::hash(config, &mut hasher);
-            let key = std::hash::Hasher::finish(&hasher);
+            let key: [u8; 32] = hasher.0.finalize().into();
             if let Some((cached_key, cached)) = RUNTIME_YAML_CACHE.lock().as_ref()
                 && *cached_key == key
             {

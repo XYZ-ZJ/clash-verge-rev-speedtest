@@ -153,7 +153,7 @@ pub struct IVerge {
 
     pub enable_auto_delay_detection: Option<bool>,
 
-    /// 自动检测当前节点延迟的间隔（分钟）
+    /// Interval (in minutes) for automatic current-node latency detection
     pub auto_delay_detection_interval_minutes: Option<u64>,
 
     pub enable_builtin_enhanced: Option<bool>,
@@ -162,7 +162,7 @@ pub struct IVerge {
 
     pub test_list: Option<Vec<IVergeTestItem>>,
 
-    /// 0: 不清理; 1: 1天；2: 7天; 3: 30天; 4: 90天
+    /// 0: never; 1: 1 day; 2: 7 days; 3: 30 days; 4: 90 days
     pub auto_log_clean: Option<i32>,
 
     pub enable_auto_backup_schedule: Option<bool>,
@@ -172,7 +172,7 @@ pub struct IVerge {
 
     pub auto_backup_on_change: Option<bool>,
 
-    /// verge 的各种 port 用于覆盖 clash 的各种 port
+    /// Verge port overrides for Clash listener ports
     #[cfg(not(target_os = "windows"))]
     pub verge_redir_port: Option<u16>,
 
@@ -232,12 +232,12 @@ pub struct IVerge {
 
     pub enable_auto_light_weight_mode: Option<bool>,
 
-    /// 自动进入轻量模式的延迟（分钟）
+    /// Delay (in minutes) before entering lightweight mode automatically
     pub auto_light_weight_minutes: Option<u64>,
 
     pub enable_hover_jump_navigator: Option<bool>,
 
-    /// 代理页面自动滚动延迟（毫秒）
+    /// Auto-scroll delay (in milliseconds) on the proxies page
     pub hover_jump_navigator_delay: Option<u64>,
 
     pub enable_external_controller: Option<bool>,
@@ -335,7 +335,7 @@ impl IVerge {
                 logging!(
                     warn,
                     Type::Config,
-                    "启动时发现无效的clash_core配置: '{}', 将自动修正为 'verge-mihomo'",
+                    "Invalid clash_core '{}' found on startup; resetting to 'verge-mihomo'",
                     core
                 );
                 config.clash_core = Some("verge-mihomo".into());
@@ -345,7 +345,7 @@ impl IVerge {
             logging!(
                 info,
                 Type::Config,
-                "启动时发现未配置clash_core, 将设置为默认值 'verge-mihomo'"
+                "No clash_core configured on startup; setting default 'verge-mihomo'"
             );
             config.clash_core = Some("verge-mihomo".into());
             needs_fix = true;
@@ -360,13 +360,22 @@ impl IVerge {
                 "verge.yaml is unreadable; keeping the in-memory template until the user restores defaults"
             );
         } else if needs_fix {
-            logging!(debug, Type::Config, "正在保存修正后的配置文件...");
+            logging!(debug, Type::Config, "Saving repaired verge configuration...");
             help::save_yaml(&config_path, &config, Some("# Clash Verge Config")).await?;
-            logging!(info, Type::Config, "配置文件修正完成，需要重新加载配置");
+            logging!(
+                info,
+                Type::Config,
+                "Configuration repaired; reloading in-memory verge config"
+            );
 
             Self::reload_config_after_fix(config).await;
         } else {
-            logging!(debug, Type::Config, "clash_core配置验证通过: {:?}", config.clash_core);
+            logging!(
+                debug,
+                Type::Config,
+                "Verified clash_core configuration: {:?}",
+                config.clash_core
+            );
         }
 
         Ok(())
@@ -376,7 +385,7 @@ impl IVerge {
         logging!(
             info,
             Type::Config,
-            "内存配置已强制更新，新的clash_core: {:?}",
+            "Updated in-memory verge config with clash_core: {:?}",
             &updated_config.clash_core
         );
 
@@ -487,7 +496,7 @@ impl IVerge {
             auto_close_connection: Some(true),
             auto_check_update: Some(true),
             enable_builtin_enhanced: Some(true),
-            auto_log_clean: Some(2), // 1: 1天, 2: 7天, 3: 30天, 4: 90天
+            auto_log_clean: Some(2), // 1: 1 day, 2: 7 days, 3: 30 days, 4: 90 days
             enable_auto_backup_schedule: Some(false),
             auto_backup_interval_hours: Some(24),
             auto_backup_on_change: Some(true),
@@ -658,7 +667,18 @@ impl IVerge {
         patch_opt_field!(self, patch, enable_external_controller);
         patch_opt_field!(self, patch, enable_mcp_server);
         patch_opt_field!(self, patch, mcp_port);
-        patch_opt_field!(self, patch, mcp_auth_mode);
+        if let Some(raw_mode) = patch.mcp_auth_mode.as_deref() {
+            let mode = raw_mode.trim();
+            if matches!(mode, "token" | "none") {
+                self.mcp_auth_mode = Some(mode.into());
+            } else {
+                logging!(
+                    warn,
+                    Type::Config,
+                    "Ignoring invalid mcp_auth_mode '{raw_mode}'; expected 'token' or 'none'"
+                );
+            }
+        }
         patch_opt_field!(self, patch, mcp_allow_high_risk);
         patch_opt_field!(self, patch, enable_mcp_bridge_discovery);
 
@@ -718,7 +738,7 @@ impl IVerge {
 
 #[cfg(test)]
 mod tests {
-    use super::corrupt_overwrite_guarded;
+    use super::{IVerge, corrupt_overwrite_guarded};
 
     #[test]
     fn guard_blocks_when_load_failed_and_file_exists() {
@@ -736,5 +756,31 @@ mod tests {
         // A missing file means the user removed the corrupt config, so an
         // overwrite is a fresh write rather than a silent replacement.
         assert!(!corrupt_overwrite_guarded(true, false));
+    }
+
+    #[test]
+    fn patch_config_validates_mcp_auth_mode() {
+        let mut cfg = IVerge {
+            mcp_auth_mode: Some("token".into()),
+            ..IVerge::default()
+        };
+
+        cfg.patch_config(&IVerge {
+            mcp_auth_mode: Some("invalid".into()),
+            ..IVerge::default()
+        });
+        assert_eq!(cfg.mcp_auth_mode.as_deref(), Some("token"));
+
+        cfg.patch_config(&IVerge {
+            mcp_auth_mode: Some(" none ".into()),
+            ..IVerge::default()
+        });
+        assert_eq!(cfg.mcp_auth_mode.as_deref(), Some("none"));
+
+        cfg.patch_config(&IVerge {
+            mcp_auth_mode: Some("token".into()),
+            ..IVerge::default()
+        });
+        assert_eq!(cfg.mcp_auth_mode.as_deref(), Some("token"));
     }
 }

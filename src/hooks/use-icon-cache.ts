@@ -44,13 +44,12 @@ export const useIconCache = ({
   const { data } = useQuery({
     queryKey: ['icon-cache', iconValue, cacheKeyValue],
     queryFn: async () => {
-      try {
-        const fileName = `${cacheKeyValue}-${getFileNameFromUrl(iconValue)}`
-        const iconPath = await downloadIconCache(iconValue, fileName)
-        return convertFileSrc(iconPath)
-      } catch {
-        return ''
+      const fileName = `${cacheKeyValue}-${getFileNameFromUrl(iconValue)}`
+      const iconPath = await downloadIconCache(iconValue, fileName)
+      if (!iconPath) {
+        throw new Error('Empty icon cache path')
       }
+      return convertFileSrc(iconPath)
     },
     enabled: isEnabled,
     refetchOnWindowFocus: false,

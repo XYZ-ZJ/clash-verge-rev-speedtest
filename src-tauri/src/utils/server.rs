@@ -196,6 +196,8 @@ fn start_embedded_server(listener: tokio::net::TcpListener, token: String) {
         Ok(warp::reply::with_status("ok".to_string(), warp::http::StatusCode::OK))
     });
 
+    // Intentionally unauthenticated: OS PAC fetchers issue plain GET requests
+    // and cannot attach custom headers such as `x-instance-token`.
     let pac = warp::path!("commands" / "pac").and_then(|| async move {
         if !PAC_AVAILABLE.load(Ordering::Acquire) {
             return Ok::<_, warp::Rejection>(

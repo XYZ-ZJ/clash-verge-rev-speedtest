@@ -364,15 +364,10 @@ impl PrfItem {
         };
         let update_interval = match update_interval {
             Some(val) => Some(val),
-            None => match header.get("profile-update-interval") {
-                Some(value) => match value.to_str().unwrap_or("").parse::<u64>() {
-                    // Saturating multiply guards against overflow on absurd
-                    // header values (hour -> min).
-                    Ok(val) => Some(val.saturating_mul(60)),
-                    Err(_) => None,
-                },
-                None => None,
-            },
+            None => header
+                .get("profile-update-interval")
+                .and_then(|value| value.to_str().ok())
+                .and_then(parse_update_interval_header),
         };
 
         let home = header
@@ -524,6 +519,14 @@ impl PrfItem {
     current_field!(current_groups, groups);
 }
 
+fn parse_update_interval_header(raw: &str) -> Option<u64> {
+    raw.trim()
+        .parse::<u64>()
+        .ok()
+        // Saturating multiply guards against overflow on absurd header values (hour -> min).
+        .map(|hours| crate::config::clamp_update_interval_minutes(hours.saturating_mul(60)))
+}
+
 fn allow_auto_update_enabled(option: Option<&PrfOption>) -> bool {
     option.and_then(|o| o.allow_auto_update).unwrap_or(true)
 }
@@ -555,4 +558,28 @@ fn fix_dirty_url(input: &str) -> Result<Url> {
     }
 
     Ok(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_update_interval_header;
+    use crate::config::MAX_UPDATE_INTERVAL_MINUTES;
+
+    #[test]
+    fn profile_update_interval_header_clamps_and_preserves_zero() {
+        assert_eq!(parse_update_interval_header("0"), Some(0));
+        assert_eq!(parse_update_interval_header("24"), Some(1_440));
+        assert_eq!(parse_update_interval_header(" 12 "), Some(720));
+        assert_eq!(
+            parse_update_interval_header("100000"),
+            Some(MAX_UPDATE_INTERVAL_MINUTES)
+        );
+        assert_eq!(
+            parse_update_interval_header(&u64::MAX.to_string()),
+            Some(MAX_UPDATE_INTERVAL_MINUTES)
+        );
+        assert_eq!(parse_update_interval_header("-1"), None);
+        assert_eq!(parse_update_interval_header("invalid"), None);
+        assert_eq!(parse_update_interval_header(""), None);
+    }
 }

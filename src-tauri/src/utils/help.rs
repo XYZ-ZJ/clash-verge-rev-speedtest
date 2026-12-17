@@ -228,14 +228,12 @@ pub fn mask_err(err: &str) -> String {
 
 pub fn get_last_part_and_decode(url: &str) -> Option<String> {
     let path = url.split('?').next().unwrap_or("");
-    let segments: Vec<&str> = path.split('/').collect();
-    let last_segment = segments.last()?;
+    let last_segment = path.split('/').next_back().filter(|s| !s.is_empty())?;
 
-    Some(
-        percent_encoding::percent_decode_str(last_segment)
-            .decode_utf8_lossy()
-            .to_string(),
-    )
+    let decoded = percent_encoding::percent_decode_str(last_segment)
+        .decode_utf8_lossy()
+        .to_string();
+    (!decoded.is_empty()).then_some(decoded)
 }
 
 pub fn open_file(path: PathBuf) -> Result<()> {
@@ -393,5 +391,16 @@ mod tests {
             let result = open_file(PathBuf::from(format!("payload.{ext}")));
             assert!(result.is_err(), "extension {ext} must be rejected");
         }
+    }
+
+    #[test]
+    fn get_last_part_and_decode_skips_empty_trailing_segment() {
+        assert_eq!(get_last_part_and_decode("https://example.com/"), None);
+        assert_eq!(get_last_part_and_decode("https://example.com/sub/?token=abc"), None);
+        assert_eq!(get_last_part_and_decode(""), None);
+        assert_eq!(
+            get_last_part_and_decode("https://example.com/sub/my%20profile.yaml?token=abc"),
+            Some("my profile.yaml".to_owned())
+        );
     }
 }

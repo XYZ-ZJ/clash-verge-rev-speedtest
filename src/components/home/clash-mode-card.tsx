@@ -175,8 +175,17 @@ export const ClashModeCard = () => {
         {CLASH_MODES.map((mode) => (
           <Paper
             key={mode}
+            role="button"
+            tabIndex={0}
+            aria-pressed={mode === currentMode}
             elevation={mode === currentMode ? 2 : 0}
             onClick={() => onChangeMode(mode)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                void onChangeMode(mode)
+              }
+            }}
             sx={buttonStyles(mode)}
           >
             {MODE_ICONS[mode]}

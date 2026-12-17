@@ -79,7 +79,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
   const ipRiskKeysRef = useRef<DialogRef>(null)
 
   const onChangeData = (patch: Partial<IVergeConfig>) => {
-    mutateVerge({ ...verge, ...patch })
+    mutateVerge((prev) => (prev ? { ...prev, ...patch } : prev))
   }
 
   const onCopyClashEnv = useCallback(async () => {

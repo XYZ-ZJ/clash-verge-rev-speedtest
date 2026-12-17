@@ -160,6 +160,8 @@ pub fn get_encryption_key() -> Result<Vec<u8>> {
     }
 
     let app_dir = app_home_dir()?;
+    // Co-located key file with owner-only permissions protects stored secrets against
+    // casual plaintext inspection, rather than a host-compromised attacker.
     let key_path = app_dir.join(".encryption_key");
 
     let key = if key_path.exists() {

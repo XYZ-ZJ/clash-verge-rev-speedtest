@@ -355,6 +355,7 @@ export const NoticeManager: React.FC<NoticeManagerProps> = ({ position }) => {
                 <IconButton
                   size="small"
                   color="inherit"
+                  aria-label={t('shared.actions.close')}
                   onClick={() => handleClose(notice.id)}
                 >
                   <CloseRounded fontSize="inherit" />

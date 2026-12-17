@@ -1,5 +1,14 @@
 import { Delete as DeleteIcon } from '@mui/icons-material'
-import { Box, Button, Divider, List, ListItem, TextField } from '@mui/material'
+import {
+  alpha,
+  Box,
+  Button,
+  Divider,
+  List,
+  ListItem,
+  TextField,
+  type Theme,
+} from '@mui/material'
 import { useLockFn, useRequest } from 'ahooks'
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -25,36 +34,63 @@ const filterBaseOriginsForUI = (origins: string[]) => {
   return origins.filter((origin: string) => !DEV_URLS.includes(origin.trim()))
 }
 
-const buttonStyle = {
+const isValidCorsOrigin = (value: string): boolean => {
+  const trimmed = value.trim()
+  if (!trimmed) return false
+  if (trimmed === '*') return true
+
+  try {
+    const url = new URL(trimmed)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return false
+    }
+    if (url.username || url.password || url.search || url.hash) {
+      return false
+    }
+    return url.pathname === '/' && !trimmed.endsWith('/')
+  } catch {
+    return false
+  }
+}
+
+const buttonStyle = (theme: Theme) => ({
   borderRadius: '8px',
   textTransform: 'none',
-  boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
+  boxShadow: `0 2px 4px ${alpha(theme.palette.common.black, 0.1)}`,
   transition: 'all 0.3s ease',
   '&:hover': {
-    boxShadow: '0 4px 8px rgba(0,0,0,0.15)',
+    boxShadow: `0 4px 8px ${alpha(theme.palette.common.black, 0.15)}`,
     transform: 'translateY(-1px)',
   },
   '&:active': {
     transform: 'translateY(0)',
   },
+})
+
+const addButtonStyle = (theme: Theme) => {
+  const base = buttonStyle(theme)
+  return {
+    ...base,
+    backgroundColor: theme.palette.success.main,
+    color: theme.palette.success.contrastText,
+    '&:hover': {
+      ...base['&:hover'],
+      backgroundColor: theme.palette.success.dark,
+    },
+  }
 }
 
-const addButtonStyle = {
-  ...buttonStyle,
-  backgroundColor: '#4CAF50',
-  color: 'white',
-  '&:hover': {
-    backgroundColor: '#388E3C',
-  },
-}
-
-const deleteButtonStyle = {
-  ...buttonStyle,
-  backgroundColor: '#FF5252',
-  color: 'white',
-  '&:hover': {
-    backgroundColor: '#D32F2F',
-  },
+const deleteButtonStyle = (theme: Theme) => {
+  const base = buttonStyle(theme)
+  return {
+    ...base,
+    backgroundColor: theme.palette.error.main,
+    color: theme.palette.error.contrastText,
+    '&:hover': {
+      ...base['&:hover'],
+      backgroundColor: theme.palette.error.dark,
+    },
+  }
 }
 
 interface ClashHeaderConfigingRef {
@@ -73,7 +109,7 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
     const { clash, mutateClash, patchClash } = useClash()
     const [open, setOpen] = useState(false)
 
-    const lastKeyRef = useRef(0) // 用于生成唯一的key
+    const lastKeyRef = useRef(0) // Counter for unique item keys
 
     const [corsConfig, setCorsConfig] = useState<{
       allowPrivateNetwork: boolean
@@ -121,17 +157,13 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
     }
 
     const { loading, run: saveConfig } = useRequest(
-      async () => {
-        const fullOrigins = getFullOrigins(
-          corsConfig.allowOrigins.map((origin) => origin.value),
-        )
+      async (trimmedOrigins: string[]) => {
+        const fullOrigins = getFullOrigins(trimmedOrigins)
 
         await patchClash({
           'external-controller-cors': {
             'allow-private-network': corsConfig.allowPrivateNetwork,
-            'allow-origins': fullOrigins.filter(
-              (origin: string) => origin.trim() !== '',
-            ),
+            'allow-origins': fullOrigins,
           },
         })
         await mutate(() => restartCore(), {
@@ -170,7 +202,14 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
     }))
 
     const handleSave = useLockFn(async () => {
-      await saveConfig()
+      const trimmedOrigins = corsConfig.allowOrigins
+        .map((origin) => origin.value.trim())
+        .filter(Boolean)
+      if (trimmedOrigins.some((origin) => !isValidCorsOrigin(origin))) {
+        showNotice.error('settings.sections.externalCors.placeholders.origin')
+        return
+      }
+      await saveConfig(trimmedOrigins)
     })
 
     return (
@@ -217,38 +256,52 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
               <div style={{ marginBottom: 8, fontWeight: 'bold' }}>
                 {t('settings.sections.externalCors.fields.allowedOrigins')}
               </div>
-              {corsConfig.allowOrigins.map(({ key, value: origin }, index) => (
-                <div
-                  key={key}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    marginBottom: 8,
-                  }}
-                >
-                  <TextField
-                    fullWidth
-                    size="small"
-                    sx={{ fontSize: 14, marginRight: 2 }}
-                    value={origin}
-                    onChange={(e) => handleUpdateOrigin(index, e.target.value)}
-                    placeholder={t(
-                      'settings.sections.externalCors.placeholders.origin',
-                    )}
-                    slotProps={{ htmlInput: { style: { fontSize: 14 } } }}
-                  />
-                  <Button
-                    variant="contained"
-                    color="error"
-                    size="small"
-                    onClick={() => handleDeleteOrigin(index)}
-                    disabled={corsConfig.allowOrigins.length <= 0}
-                    sx={deleteButtonStyle}
+              {corsConfig.allowOrigins.map(({ key, value: origin }, index) => {
+                const isInvalid =
+                  origin.trim() !== '' && !isValidCorsOrigin(origin)
+                return (
+                  <Box
+                    key={key}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      mb: 1,
+                    }}
                   >
-                    <DeleteIcon fontSize="small" />
-                  </Button>
-                </div>
-              ))}
+                    <TextField
+                      fullWidth
+                      size="small"
+                      sx={{ fontSize: 14, mr: 2 }}
+                      value={origin}
+                      error={isInvalid}
+                      helperText={
+                        isInvalid
+                          ? t(
+                              'settings.sections.externalCors.placeholders.origin',
+                            )
+                          : undefined
+                      }
+                      onChange={(e) =>
+                        handleUpdateOrigin(index, e.target.value)
+                      }
+                      placeholder={t(
+                        'settings.sections.externalCors.placeholders.origin',
+                      )}
+                      slotProps={{ htmlInput: { style: { fontSize: 14 } } }}
+                    />
+                    <Button
+                      variant="contained"
+                      color="error"
+                      size="small"
+                      onClick={() => handleDeleteOrigin(index)}
+                      disabled={corsConfig.allowOrigins.length <= 0}
+                      sx={deleteButtonStyle}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </Button>
+                  </Box>
+                )
+              })}
               <Button
                 variant="contained"
                 size="small"
@@ -258,22 +311,26 @@ export const HeaderConfiguration = forwardRef<ClashHeaderConfigingRef>(
                 {t('settings.sections.externalCors.actions.add')}
               </Button>
 
-              <div
-                style={{
-                  marginTop: 12,
-                  padding: 8,
-                  backgroundColor: '#f5f5f5',
-                  borderRadius: 4,
-                }}
+              <Box
+                sx={(theme) => ({
+                  mt: 1.5,
+                  p: 1,
+                  backgroundColor: theme.palette.action.hover,
+                  borderRadius: 1,
+                })}
               >
-                <div
-                  style={{ color: '#666', fontSize: 12, fontStyle: 'italic' }}
+                <Box
+                  sx={{
+                    color: 'text.secondary',
+                    fontSize: 12,
+                    fontStyle: 'italic',
+                  }}
                 >
                   {t('settings.sections.externalCors.messages.alwaysIncluded', {
                     urls: DEV_URLS.join(', '),
                   })}
-                </div>
-              </div>
+                </Box>
+              </Box>
             </div>
           </ListItem>
         </List>

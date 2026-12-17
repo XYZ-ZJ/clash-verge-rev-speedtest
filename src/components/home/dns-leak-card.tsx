@@ -7,6 +7,7 @@ import {
   VisibilityOutlined,
 } from '@mui/icons-material'
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -46,30 +47,33 @@ const DNS_REFRESH_SECONDS = 300
 const COUNTDOWN_TICK_INTERVAL = 5_000
 const DNS_LEAK_CACHE_KEY = 'cv_dns_leak_cache'
 
-const InfoItem = memo(({ label, value }: { label: string; value?: string }) => (
-  <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
-    <Typography
-      variant="body2"
-      color="text.secondary"
-      sx={{ minWidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
-    >
-      {label}:
-    </Typography>
-    <Typography
-      variant="body2"
-      sx={{
-        ml: 0.5,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        wordBreak: 'break-word',
-        whiteSpace: 'normal',
-        flexGrow: 1,
-      }}
-    >
-      {value || 'Unknown'}
-    </Typography>
-  </Box>
-))
+const InfoItem = memo(({ label, value }: { label: string; value?: string }) => {
+  const { t } = useTranslation()
+  return (
+    <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{ minWidth: 60, mr: 0.5, flexShrink: 0, textAlign: 'right' }}
+      >
+        {label}:
+      </Typography>
+      <Typography
+        variant="body2"
+        sx={{
+          ml: 0.5,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          wordBreak: 'break-word',
+          whiteSpace: 'normal',
+          flexGrow: 1,
+        }}
+      >
+        {value || t('home.components.dnsLeak.status.unknown')}
+      </Typography>
+    </Box>
+  )
+})
 
 const getCountryFlag = (countryCode: string | undefined) => {
   if (!countryCode) return ''
@@ -276,7 +280,7 @@ export const DnsLeakCard = () => {
         </Box>
       )
       break
-    case !!error:
+    case !!error && !dnsData:
       mainElement = (
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
           <Box
@@ -395,7 +399,38 @@ export const DnsLeakCard = () => {
 
       mainElement = (
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-          {/* 状态徽章条 */}
+          {error && (
+            <Alert
+              severity="error"
+              sx={{
+                mb: 0.75,
+                py: 0,
+                px: 1,
+                alignItems: 'center',
+                '& .MuiAlert-message': {
+                  py: 0.5,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                },
+              }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => mutate()}
+                  disabled={isFetching}
+                >
+                  {t('shared.actions.retry')}
+                </Button>
+              }
+            >
+              <Typography variant="caption" noWrap>
+                {error instanceof Error
+                  ? error.message
+                  : t('home.components.dnsLeak.errors.load')}
+              </Typography>
+            </Alert>
+          )}
           <Box
             sx={{
               display: 'flex',
@@ -434,7 +469,6 @@ export const DnsLeakCard = () => {
             </Typography>
           </Box>
 
-          {/* 解析服务器详情 */}
           <Box
             sx={{
               display: 'flex',
@@ -570,7 +604,6 @@ export const DnsLeakCard = () => {
             </Box>
           </Box>
 
-          {/* 底部状态栏 */}
           <Box
             sx={{
               mt: 'auto',

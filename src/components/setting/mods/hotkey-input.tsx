@@ -93,6 +93,7 @@ export const HotkeyInput = (props: Props) => {
             }
           }}
           onKeyDown={(e) => {
+            if (e.key === 'Tab' || e.key === 'Escape') return
             e.preventDefault()
             e.stopPropagation()
 
