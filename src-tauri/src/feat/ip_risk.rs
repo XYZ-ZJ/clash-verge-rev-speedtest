@@ -1070,7 +1070,7 @@ async fn fetch_source_json(
     if status == reqwest::StatusCode::FORBIDDEN && key.is_none() {
         // Cloudflare WAF on ipinfo.check.place blocks reqwest's TLS/UA fingerprint
         // while allowing curl (same mechanism used by IPQuality shell scripts).
-        return fetch_via_curl(&url).await;
+        return fetch_via_curl(url).await;
     }
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(anyhow!("rate limited (HTTP 429)"));
