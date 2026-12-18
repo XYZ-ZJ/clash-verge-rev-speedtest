@@ -20,6 +20,9 @@
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
 ## v2.6.4
+
+- **Mihomo 内核升级至 v1.19.35**
+
 ## v2.6.0
 
 - **Mihomo 内核升级至 v1.19.34**

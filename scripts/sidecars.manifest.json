@@ -49,51 +49,51 @@
     }
   },
   "mihomoAlpha": {
-    "version": "alpha-89c812b",
+    "version": "alpha-148bb6b",
     "assets": {
       "win32-x64": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-amd64-v2-alpha-89c812b.zip",
-        "sha256": "98b7669eaf1fbb26e0c76026889431a363b0fa40eefbe457941a9c5d3dce1ea2"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-amd64-v2-alpha-148bb6b.zip",
+        "sha256": "209a0519980a6f52bfc42b06cb5fdb2d020f1785e6aea9e39d71da9b6af0ad08"
       },
       "win32-ia32": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-386-alpha-89c812b.zip",
-        "sha256": "7cb9a1d0d1c29b6059c84f01726ed156ffc95baffc84bbe99dcd866f89eda20c"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-386-alpha-148bb6b.zip",
+        "sha256": "6ade9665060cc63a7f6448dd926e75c73ba2c9ddb937f8f3e4e67a6ecbbfd180"
       },
       "win32-arm64": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-arm64-alpha-89c812b.zip",
-        "sha256": "20493e8ede7f8b3e443ce5af7527189f18f8905a0138d0d484aa5c5d9963303c"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-windows-arm64-alpha-148bb6b.zip",
+        "sha256": "aa6978799825a1e07e95705abbecb99ef36ab91f1a0c2cc2332cc9583a3a25a8"
       },
       "darwin-x64": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-darwin-amd64-v1-go122-alpha-89c812b.gz",
-        "sha256": "22f16e38d34d79bba287dac25a895a8985a924516f3f047e1e408ef3823415da"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-darwin-amd64-v1-go122-alpha-148bb6b.gz",
+        "sha256": "48fefcb8f9f15dce3b52888126b450cc21284fddf842e799f76c00a51c69f15d"
       },
       "darwin-arm64": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-darwin-arm64-go122-alpha-89c812b.gz",
-        "sha256": "42e883687619ff6b3d870ca816a5adff4dcf57566cb8f379bedd66ee3fe47910"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-darwin-arm64-go122-alpha-148bb6b.gz",
+        "sha256": "53006309bcf981b70c8969189393056b5c0938e5764b91c7b71a2b0f60efccd4"
       },
       "linux-x64": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-amd64-v2-alpha-89c812b.gz",
-        "sha256": "317c8cd322aee661b64c9ea7f0c21e3a7c08d518a49293486be744278f01db0f"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-amd64-v2-alpha-148bb6b.gz",
+        "sha256": "b6aa6791b75579ba4e5707bd767e7a666ed0de14031a98b385b280694f12de7d"
       },
       "linux-ia32": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-386-alpha-89c812b.gz",
-        "sha256": "c1696b9a0bdd315dd56984765ab0d863ce2b1e56e93ff1fbb227a0c2b42681b8"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-386-alpha-148bb6b.gz",
+        "sha256": "34f99c1b9148bcfddf7b4a77f840370607544ab8a9dfaf762a16eea280b496c8"
       },
       "linux-arm64": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-arm64-alpha-89c812b.gz",
-        "sha256": "0bd8b77373171cd718d5e33adbedf0934d55a093877f0e3f8217aae797748017"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-arm64-alpha-148bb6b.gz",
+        "sha256": "dc87e8f50c51941f14167fc9aeb788248bf86a57540dd26f2dc19358bde8871d"
       },
       "linux-arm": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-armv7-alpha-89c812b.gz",
-        "sha256": "ee7aacb9b39827d1e59f197618e4d2fadccb1ee6bdbea098706c2e93c021102a"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-armv7-alpha-148bb6b.gz",
+        "sha256": "d12a7a44003154a17ffce60455c71f91e0595c4a9232e93d28bd43ba14c72f3b"
       },
       "linux-riscv64": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-riscv64-alpha-89c812b.gz",
-        "sha256": "d57e9e3dfdc2adbf0c1b2e12af9b7be2445f91c215ddfee5af9ce92ba7b34121"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-riscv64-alpha-148bb6b.gz",
+        "sha256": "281d3c978ad916e81bef20704112f0fcd38dee99c719bd63ba05fbeebbf5bcf2"
       },
       "linux-loong64": {
-        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-loong64-abi2-alpha-89c812b.gz",
-        "sha256": "4ebd057b1d2285e6570a2e0539f6fe54ea5c5158e776fb0703a14913849f0ee5"
+        "url": "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-loong64-abi2-alpha-148bb6b.gz",
+        "sha256": "b9cd0dc526a300f65d52d72db7cf311f329281388e4ed81236accb9223435299"
       }
     }
   },
